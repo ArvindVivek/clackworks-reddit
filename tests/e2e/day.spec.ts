@@ -96,7 +96,10 @@ async function playDay(page: Page): Promise<void> {
 
 /** Every element with text inside #frame fits its own box, the panel it sits in, and the frame. */
 async function overflowing(page: Page): Promise<string[]> {
-  await page.waitForTimeout(800); // let the screen change and the button press settle before measuring
+  // Measure at rest. A tapped plank pops (it scales to 1.03 and back in 170 ms, Core.fx.pop), and for about 100 ms it is
+  // up to 3 px outside its footer: a transient of the animation, not a layout fault. So wait until no finite animation runs.
+  await page.waitForFunction(() => document.getAnimations().every((an) => an.playState !== 'running' || an.effect?.getComputedTiming().iterations === Infinity));
+  await page.waitForTimeout(100);
   return page.evaluate(() => {
     const frameEl = document.getElementById('frame')!;
     const frame = frameEl.getBoundingClientRect();
@@ -154,7 +157,7 @@ test('reload: a finished day reopens on its result with the real numbers, and Sh
   await playDay(page);
   await expect(page.locator('#copy')).toHaveText('Share as a comment');
   await page.waitForTimeout(1200); // the record is saved to the server a moment after the last move
-  expect(m.record['cw-done']).toEqual({ day: DAY, score: 2 });
+  expect(m.record['today:clackworks']).toMatchObject({ day: DAY });
 
   // a new app version wipes the browser's own storage: only the server's record is left
   await page.evaluate(() => localStorage.clear());
@@ -174,6 +177,48 @@ test('reload: a finished day reopens on its result with the real numbers, and Sh
   await expect(page.locator('#copy')).toHaveText('Shared');
   await expect(page.locator('#copy')).toBeDisabled();
   expect(m.posted['done']).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
+test('reload: a part-played day resumes where it was', async ({ page }, info) => {
+  const m = newMock({ username: 'tester' });
+  const errors = watchErrors(page, false);
+  await mockApi(page, m);
+  await page.goto('/index.html#tut=0');
+  await expect(page.locator('body')).not.toHaveClass(/booting/);
+  const first = await page.evaluate((day) => {
+    const w = window as unknown as { Clack: { scriptedDay(d: number): { type: string; flipper?: number }[] } };
+    return w.Clack.scriptedDay(day).filter((a) => a.type === 'drop' || a.type === 'flip');
+  }, DAY);
+  // the first drop (a miss) and the first fix, then stop
+  await page.locator('#main').click();
+  await page.waitForTimeout(400);
+  await page.locator('#machine').click({ position: { x: 4, y: 4 }, force: true });
+  await page.waitForTimeout(400);
+  await page.locator(`.flip[data-p="${first[1]?.flipper}"]`).click();
+  await page.waitForTimeout(1200); // the record is saved to the server a moment after the last move
+  expect(m.record['today:clackworks']).toEqual({ day: DAY, acts: [{ type: 'drop' }, { type: 'flip', flipper: first[1]?.flipper }] });
+  const before = await page.locator('#mainlabel').textContent();
+
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(page.locator('body')).not.toHaveClass(/booting/);
+  await expect(page.locator('#frame')).toHaveAttribute('data-view', 'play');
+  await expect(page.locator('#mainlabel')).toHaveText(before ?? '');
+  await expect(page.locator('#mainlabel')).toContainText('left'); // one drop spent: "Drop, 5 left"
+  await expect(page.locator(`.flip[data-p="${first[1]?.flipper}"]`)).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/resume-${info.project.name}.png` });
+  // and the day can be finished from there
+  for (const a of first.slice(2)) {
+    if (a.type === 'flip') await page.locator(`.flip[data-p="${a.flipper}"]`).click();
+    else {
+      await page.locator('#main').click();
+      await page.waitForTimeout(400);
+      await page.locator('#machine').click({ position: { x: 4, y: 4 }, force: true });
+    }
+  }
+  await expect(page.locator('#frame')).toHaveAttribute('data-view', 'result', { timeout: 20_000 });
+  await expect(page.locator('#score')).toHaveText('2');
   expect(errors).toEqual([]);
 });
 

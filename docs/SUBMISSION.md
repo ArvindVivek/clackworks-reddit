@@ -47,8 +47,9 @@ No, N/A.
 ## Links
 
 - Reddit username (for the app): u/Individual-Job-9355
-- App page: TODO (`https://developers.reddit.com/apps/<app name>`)
-- Test post: TODO
+- App page: https://developers.reddit.com/apps/clackworks-daily (version 0.0.2)
+- Test subreddit (private playtest): https://www.reddit.com/r/clackworks_daily_dev
+- Test post (day 1): https://www.reddit.com/r/clackworks_daily_dev/comments/1yfqdgb
 - Source: https://github.com/ArvindVivek/clackworks-reddit (private)
 
 ## Media

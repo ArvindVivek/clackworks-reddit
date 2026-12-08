@@ -6,12 +6,32 @@
   var frame = Core.mount($('frame')), FW = frame.getAttribute('data-w') === '320' ? 320 : 390;
   var TAPS = ['tap1', 'tap2'], HITS = ['hit1', 'hit2', 'hit3'];
   var T = L.TUTORIAL;
-  var DONE_KEY = 'cw-done';   // { day, score }: the finished day, kept in the player's record
+  // Today's moves are kept in the player's record after every move (the daily shell's contract), so reopening the post gives
+  // the day back as it was: a finished day opens on its result, a part-played one resumes. Only today's day is kept; a
+  // replay of another day (Next day) must never overwrite it. The rules are deterministic, so the moves are all it takes.
+  var KEPT = 'today:' + SLUG, KEPT_MAX = 80;
+  function keepMove(st, action) {
+    if (st !== S.today || S.day !== S.first || Core.opts.demo) return;
+    S.acts.push(action);
+    Core.store.set(KEPT, { day: S.day, acts: S.acts.slice() });
+  }
+  // The game the kept moves lead to, or null when there is none (or it is not today's, or it does not replay cleanly).
+  function keptGame(day) {
+    var k = Core.opts.demo || (S.first !== null && day !== S.first) ? null : Core.store.get(KEPT, null), g, i, a;
+    if (!k || k.day !== day || !Array.isArray(k.acts) || !k.acts.length || k.acts.length > KEPT_MAX) return null;
+    g = L.createGame(day);
+    for (i = 0; i < k.acts.length; i++) {
+      a = k.acts[i];
+      if (!a || (a.type !== 'drop' && a.type !== 'flip') || g.outcome || L.refusal(g, a)) return null;
+      g = L.act(g, a);
+    }
+    return { g: g, acts: k.acts.slice() };
+  }
   // A seat is one machine being played: g is its state in the rules, run is the drop being shown (j, the judged
   // run, and next, how many marbles have left the rail), ghost is the stray road left by the last miss, homes
   // counts the marbles home in this drop. today is the day's seat and practice is the tutorial's, while it is open.
   // anim: marbles are rolling, or a miss is being looked at. winning: the day is over and its last show is running.
-  var S = { day: Core.day(L.DAYS), first: null, today: null, practice: null, tut: null, tutor: null, view: 'play', started: false, winning: false, lock: 0,
+  var S = { day: Core.day(L.DAYS), first: null, acts: [], today: null, practice: null, tut: null, tutor: null, view: 'play', started: false, winning: false, lock: 0,
     anim: null, holdOff: null, copyOff: null, plateOff: null, idleOff: null, showOff: [] };
   // The seam to the Reddit shell (src/client/game/game.ts): the real numbers of the day's players, the one share key,
   // and a finished day reopened after a reload. The page never makes up a number about other players.
@@ -168,6 +188,7 @@
     why = L.refusal(g, { type: 'flip', flipper: p });
     if (why) { refuse(el, why); return; }
     st.g = L.act(g, { type: 'flip', flipper: p });
+    keepMove(st, { type: 'flip', flipper: p });
     S.moved = true;
     noPlate();
     tapSound();
@@ -186,12 +207,12 @@
     if (why) { refuse($('main'), why); return; }
     after = L.act(g, { type: 'drop' });
     st.g = after; st.ghost = null; st.homes = 0;
+    keepMove(st, { type: 'drop' });
     st.run = { j: L.lastRun(after), next: 0 };
     S.moved = true;
     // the hub is told the moment the day is decided, before any of it is shown
     if (after.outcome && st === S.today) {
       sum = L.summary(after);
-      if (S.day === S.first) Core.store.set(DONE_KEY, { day: S.day, score: sum.score });
       Core.report('done', { score: sum.score, mark: sum.mark, share: L.copyLine(S.day, sum.score) });
     }
     noPlate();
@@ -442,7 +463,7 @@
   }
   function startDay(day) {
     calm();
-    S.day = day; if (S.first === null) S.first = day; S.today = newSeat(L.createGame(day)); S.practice = null; S.started = true; S.winning = false; S.moved = false;
+    S.day = day; if (S.first === null) S.first = day; S.acts = []; S.today = newSeat(L.createGame(day)); S.practice = null; S.started = true; S.winning = false; S.moved = false;
     frame.classList.remove('practice');
     show('play');
     build();
@@ -526,9 +547,9 @@
   drawKeys();
   Core.ready.then(function () {
     var demo = Core.opts.demo;
-    var back = demo ? null : Core.store.get(DONE_KEY, null);
+    var kept = keptGame(S.day);
     drawKeys();
-    if (back && back.day === S.day && back.score >= 1 && back.score <= L.FAIL_SCORE) reopen(back);
+    if (kept) reopen(kept);
     else if (Core.wantsTutorial(SLUG)) openTutorial();
     else {
       startDay(S.day);
@@ -542,13 +563,21 @@
     }
     readyDone();
   });
-  // The day was finished before this load: the rules' state is rebuilt as far as the result needs it (the score, and the drops it took).
-  function reopen(back) {
-    var home = back.score <= L.MAX_DROPS;
+  // The day was played before this load: its moves are replayed. A finished day goes straight to its result (its finish was
+  // reported when it was played, so it is not reported again); a part-played one resumes with the last miss's road on the board.
+  function reopen(kept) {
+    var g = kept.g, last = kept.acts[kept.acts.length - 1], j;
     startDay(S.day);
-    S.today.g = Object.assign({}, S.today.g, { score: back.score, outcome: home ? 'solved' : 'failed', drops: home ? back.score : L.MAX_DROPS, screen: 'result' });
-    UI.back = { share: L.copyLine(S.day, back.score) };
-    showResult();
+    S.acts = kept.acts;
+    S.today.g = g;
+    S.moved = true;
+    if (g.outcome) {
+      UI.back = { share: L.copyLine(S.day, g.score) };
+      showResult();
+      return;
+    }
+    if (last.type === 'drop') { j = L.lastRun(g); S.today.ghost = { j: j, b: j.stray }; }
+    paint();
   }
 
   // ---- the self-test ----

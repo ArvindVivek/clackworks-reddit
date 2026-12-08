@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Promo stage</title>
+<!-- A dark feed with one post card, laid out at 1920x1080 so the real game, running in the card's frame, fills most of the
+     picture. No logo, no mascot, no wordmark: the look is themed, not borrowed. Everything game-specific arrives through
+     stage.init(); see tests/e2e/video/video.config.ts. -->
+<link rel="stylesheet" href="/assets/fonts/chelsea-market/chelseamarket-regular.css">
+<link rel="stylesheet" href="/assets/fonts/sniglet/sniglet-regular.css">
+<style>
+  :root { --bg: #100b07; --card: #1c140d; --line: #3b2a1b; --text: #F5ECD8; --mute: #c2aa86; --accent: #C9452E; --navy: #8A5A33; --glow: 201, 69, 46; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; color: var(--text); font: 400 24px/1.3 "Sniglet", system-ui, sans-serif;
+    background: radial-gradient(900px 700px at 22% 50%, rgba(var(--glow), .16), transparent 70%), radial-gradient(800px 900px at 82% 50%, rgba(var(--glow), .08), transparent 70%), var(--bg); }
+  svg { display: block; }
+
+  /* faint feed edges: the neighbors of the post, cropped, for atmosphere */
+  .ghost { position: absolute; width: 860px; height: 300px; border-radius: 24px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.06); }
+
+  /* the caption panel, left */
+  #side { position: absolute; left: 90px; top: 0; width: 760px; height: 1080px; display: flex; flex-direction: column; justify-content: center; }
+  #caption { min-height: 250px; padding: 38px 44px 42px; border-radius: 30px; background: rgba(32, 22, 14, .94); border-left: 12px solid var(--accent);
+    box-shadow: 0 20px 60px rgba(0,0,0,.4), 0 0 90px rgba(var(--glow), .12); font: 400 64px/1.12 "Sniglet", sans-serif; color: #fff; opacity: 0; transform: translateY(14px);
+    transition: opacity .3s, transform .3s; display: flex; align-items: center; }
+  #caption.on { opacity: 1; transform: none; }
+
+  /* the feed and its one post card, right of centre */
+  #feed { position: absolute; left: 940px; top: 28px; width: 860px; transform-origin: 50% 0; transition: transform 1.3s cubic-bezier(.3,.7,.2,1); }
+  #card { width: 860px; border-radius: 26px; background: var(--card); border: 2px solid var(--line); overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,.5), 0 0 120px rgba(var(--glow), .1);
+    transform: translateY(1200px); transition: transform .9s cubic-bezier(.2,.85,.25,1); }
+  #card.in { transform: none; }
+  #card .head { height: 66px; display: flex; align-items: center; gap: 16px; padding: 0 24px; font-size: 24px; color: var(--mute); }
+  #card .head .av { width: 38px; height: 38px; border-radius: 50%; background: var(--navy); border: 3px solid var(--accent); }
+  #card .head b { color: var(--text); }
+  #card .title { height: 60px; padding: 0 24px; font: 400 34px/56px "Sniglet", sans-serif; color: #fff; white-space: nowrap; overflow: hidden; }
+  #embed { position: relative; width: 860px; height: 830px; background: #000; }
+  #embed iframe { position: absolute; inset: 0; width: 860px; height: 830px; border: 0; }
+  #launch { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(8, 16, 18, .5); backdrop-filter: blur(14px); transition: opacity .35s; }
+  #launch.off { opacity: 0; pointer-events: none; }
+  #launch .go { padding: 24px 60px 28px; border-radius: 999px; background: var(--accent); color: #FFF9EC; font: 40px/1 "Chelsea Market", sans-serif; box-shadow: 0 10px 0 rgba(0,0,0,.25); }
+  #card .acts { height: 72px; display: flex; align-items: center; gap: 18px; padding: 0 24px; }
+  .act { height: 52px; padding: 0 22px; border-radius: 26px; background: #2a1d12; display: flex; align-items: center; gap: 12px; color: var(--mute); font-size: 24px; }
+  .act svg { width: 28px; height: 28px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* the comments slide up over the lower part of the feed; the card keeps its full size */
+  #comments { position: absolute; left: 940px; top: 850px; width: 860px; z-index: 10; padding: 22px 32px 26px; border-radius: 26px; background: #251a10; border: 2px solid var(--line);
+    box-shadow: 0 -20px 60px rgba(0,0,0,.45), 0 0 90px rgba(var(--glow), .14); transform: translateY(320px); opacity: 0; transition: transform .9s cubic-bezier(.2,.85,.25,1), opacity .5s; }
+  #comments.show { transform: none; opacity: 1; }
+  #comments h3 { margin: 0 0 14px; font: 400 24px/1 "Sniglet", sans-serif; color: var(--mute); letter-spacing: .05em; text-transform: uppercase; }
+  .cm { display: flex; gap: 18px; opacity: 0; transform: translateY(24px); transition: opacity .5s, transform .5s; }
+  .cm.on { opacity: 1; transform: none; }
+  .cm .av { flex: none; width: 46px; height: 46px; border-radius: 50%; background: var(--navy); border: 3px solid var(--accent); }
+  .cm .who { font-size: 22px; color: var(--mute); }
+  .cm .who b { color: var(--text); }
+  .cm .txt { margin-top: 4px; font-size: 32px; color: #fff; }
+
+  /* the title card and the closing card: the words at the left, a large live, crisp game at the right */
+  .cards { position: absolute; inset: 0; z-index: 20; opacity: 0; pointer-events: none; transition: opacity .7s;
+    background: radial-gradient(1000px 800px at 78% 50%, rgba(var(--glow), .2), transparent 70%), radial-gradient(circle at 25% 40%, #4a2f18, #120b06 75%); }
+  .cards.on { opacity: 1; }
+  .cards .words { position: absolute; left: 110px; top: 0; width: 820px; height: 1080px; display: flex; flex-direction: column; justify-content: center; }
+  .big { font: 150px/1 "Chelsea Market", sans-serif; color: #fff; text-shadow: 0 10px 0 rgba(0,0,0,.35); }
+  .pitch { margin-top: 36px; font: 400 52px/1.2 "Sniglet", sans-serif; color: #EBD3A4; }
+  .sub { margin-top: 36px; font: 400 58px/1.2 "Sniglet", sans-serif; color: #fff; }
+  .by { margin-top: 26px; font: 400 44px/1.2 "Sniglet", sans-serif; color: #EBD3A4; }
+  .shot { position: absolute; left: 1000px; top: 120px; width: 800px; height: 840px; border-radius: 30px; overflow: hidden; box-shadow: 0 30px 90px rgba(0,0,0,.55), 0 0 140px rgba(var(--glow), .22); }
+  .shot iframe { width: 800px; height: 840px; border: 0; }
+
+  /* the pointer and its ripple, drawn here because the game's own taps leave no mark */
+  #cursor { position: absolute; left: 0; top: 0; z-index: 40; width: 56px; height: 56px; margin: -6px 0 0 -6px; pointer-events: none; opacity: 0;
+    transition: left .38s cubic-bezier(.3,.7,.2,1), top .38s cubic-bezier(.3,.7,.2,1), opacity .3s, transform .12s; filter: drop-shadow(0 4px 6px rgba(0,0,0,.5)); }
+  #cursor.on { opacity: 1; }
+  #cursor.press { transform: scale(.82); }
+  .ripple { position: absolute; z-index: 39; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; border: 6px solid rgba(255, 255, 255, .92);
+    pointer-events: none; animation: rip .7s ease-out forwards; }
+  @keyframes rip { from { transform: scale(.4); opacity: 1; } to { transform: scale(3.6); opacity: 0; } }
+</style>
+</head>
+<body>
+<div class="ghost" style="left: 940px; top: -220px"></div>
+<div class="ghost" style="left: 940px; top: 1010px"></div>
+
+<div id="side"><div id="caption"></div></div>
+
+<div id="feed">
+  <div id="card">
+    <div class="head"><div class="av"></div><span id="who"></span></div>
+    <div class="title" id="title"></div>
+    <div id="embed">
+      <iframe id="game" name="game" title="game"></iframe>
+      <div id="launch"><div class="go" id="go">Tap to play</div></div>
+    </div>
+    <div class="acts">
+      <div class="act"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></svg></div>
+      <div class="act"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.7A8 8 0 1 1 21 12z"/></svg>Comment</div>
+      <div class="act"><svg viewBox="0 0 24 24"><path d="M4 12v7h16v-7M12 3v12M7 8l5-5 5 5"/></svg>Share</div>
+    </div>
+  </div>
+</div>
+<div id="comments"><h3>Comments</h3><div id="list"></div></div>
+
+<div class="cards" id="intro"><div class="words"><div class="big" id="iname"></div><div class="pitch" id="ipitch"></div></div>
+  <div class="shot"><iframe id="bg" title="the game"></iframe></div></div>
+<div class="cards" id="outro"><div class="words"><div class="big" id="oname"></div><div class="sub" id="osub"></div><div class="by" id="oby"></div></div>
+  <div class="shot"><iframe id="bg2" title="the game"></iframe></div></div>
+<svg id="cursor" viewBox="0 0 28 28"><path d="M4 3l16 9-7 2-3 7z" fill="#fff" stroke="#111" stroke-width="2" stroke-linejoin="round"/></svg>
+
+<script>
+  var $ = function (id) { return document.getElementById(id); };
+  window.stage = {
+    // Sets every word the stage shows. cfg: { name, pitch, sub, user, postTitle, gameUrl, accent, glow, outroLine, outroBy }
+    init: function (cfg) {
+      $('who').innerHTML = '<b>' + cfg.sub + '</b> · ' + cfg.user + ' · just now';
+      $('title').textContent = cfg.postTitle;
+      $('iname').textContent = cfg.name; $('ipitch').textContent = cfg.pitch;
+      $('oname').textContent = cfg.name; $('osub').textContent = cfg.outroLine; $('oby').textContent = cfg.outroBy;
+      if (cfg.accent) document.documentElement.style.setProperty('--accent', cfg.accent);
+      if (cfg.glow) document.documentElement.style.setProperty('--glow', cfg.glow);
+      $('game').src = cfg.gameUrl; $('bg').src = cfg.cardUrl; $('bg2').src = cfg.cardUrl;
+    },
+    caption: function (text) {
+      var c = $('caption');
+      c.classList.remove('on');
+      if (!text) return;
+      setTimeout(function () { c.textContent = text; c.classList.add('on'); }, 200);
+    },
+    // a white block the size of the game's own repaints (not the whole window, which costs more), for measuring the lag between the page and the screencast
+    flash: function () { var d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;top:0;width:640px;height:520px;background:#fff;z-index:99'; document.body.appendChild(d); setTimeout(function () { d.remove(); }, 500); },
+    intro: function (on) { $('intro').classList.toggle('on', !!on); },
+    outro: function (on) { $('outro').classList.toggle('on', !!on); },
+    slideIn: function () { $('card').classList.add('in'); },
+    openApp: function () { $('launch').classList.add('off'); },
+    // The comment panel slides up over the lower part of the feed. hide = true slides it away again.
+    comments: function (hide) { $('comments').classList.toggle('show', !hide); },
+    cursor: function (x, y) { var c = $('cursor'); clearTimeout(this._hide); c.classList.add('on'); c.style.left = x + 'px'; c.style.top = y + 'px'; },
+    ripple: function (x, y) {
+      var c = $('cursor'), r = document.createElement('div');
+      c.classList.add('press'); setTimeout(function () { c.classList.remove('press'); }, 140);
+      clearTimeout(this._hide); this._hide = setTimeout(function () { c.classList.remove('on'); }, 1100);
+      r.className = 'ripple'; r.style.left = x + 'px'; r.style.top = y + 'px'; document.body.appendChild(r);
+      setTimeout(function () { r.remove(); }, 750);
+    },
+    comment: function (text, user) {
+      var d = document.createElement('div'); d.className = 'cm';
+      d.innerHTML = '<div class="av"></div><div><div class="who"><b></b> · just now</div><div class="txt"></div></div>';
+      d.querySelector('b').textContent = user; d.querySelector('.txt').textContent = text;
+      $('list').appendChild(d); setTimeout(function () { d.classList.add('on'); }, 30);
+    }
+  };
+</script>
+</body>
+</html>

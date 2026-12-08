@@ -1,39 +1,34 @@
 /* Clackworks: rules and daily machines.
  * Pure functions only: no page, no clock, no unseeded dice.
  *
- * The machine is a triangle of flippers. Row r holds r + 1 flippers. A marble
- * enters at the top flipper and meets one flipper in every row. A flipper sends
- * the marble the way it leans (0 = left, 1 = right) and then tips over for the
- * next marble. Under the last row sit rows + 1 cups. Each marble has a cup of
- * its own, and one cup is spare.
+ * The machine is a triangle of flippers. Row r holds r + 1 flippers. A marble enters at the top flipper and meets
+ * one flipper in every row. A flipper sends the marble the way it leans (0 = left, 1 = right) and then tips over
+ * for the next marble. Under the last row sit rows + 1 cups. Each marble has a cup of its own.
  *
- * Pinned flippers (the ones with a bolt) start at a lean the player cannot
- * change. Loose flippers are the player's to set. Exactly one setting of the
- * loose flippers sends every marble home, and in fact exactly one setting of
- * ALL the flippers does.
+ * The marbles drop one at a time, in order. Before each drop the player may tip any loose flipper (a pinned one
+ * has a bolt and cannot be tipped). A marble that reaches its own cup stays there, and the flippers it passed stay
+ * as it tipped them. A marble that lands in any other cup goes back to the rail, and the flippers go back to the
+ * setting it was dropped from. Every marble must get home. The score is the number of flips the player made:
+ * fewer is better. A day has three levels, by the number of marbles: 3, 4 or 5.
+ *
+ * Every daily machine is checked by listing every way the day can go: each one can be finished, no way of getting
+ * the marbles home can run into a dead end, and the fewest flips (the par) is exact.
  */
 var Clack = (function () {
   'use strict';
 
   var DAYS = 30;
-  var MAX_DROPS = 6;
-  var FAIL_SCORE = 7;
-  var WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-
-  // Day 1 is a Monday. The week climbs: bigger board, more loose flippers.
-  // wrongMin and wrongMax say how many loose flippers start on the wrong lean.
-  // It is never all of them: see dealDay.
-  var WEEK = [
-    { rows: 3, marbles: 3, loose: 3, wrongMin: 1, wrongMax: 2 },
-    { rows: 3, marbles: 3, loose: 3, wrongMin: 1, wrongMax: 2 },
-    { rows: 3, marbles: 4, loose: 4, wrongMin: 2, wrongMax: 3 },
-    { rows: 4, marbles: 4, loose: 4, wrongMin: 2, wrongMax: 3 },
-    { rows: 4, marbles: 4, loose: 4, wrongMin: 2, wrongMax: 3 },
-    { rows: 4, marbles: 4, loose: 5, wrongMin: 2, wrongMax: 4 },
-    { rows: 4, marbles: 4, loose: 5, wrongMin: 3, wrongMax: 4 }
+  var CAP = 40;                          // the largest score that is reported: more flips than that count as 40
+  var NEAR = 3;                          // up to this many flips over par is two pips
+  // The levels, by marbles. loose is how many flippers the player may tip. minPar and maxPar bound the fewest flips a
+  // machine of the level may need, so that no level is trivial or a chore.
+  var LEVELS = [
+    { marbles: 3, name: 'Easy', rows: 3, loose: 4, minPar: 2, maxPar: 4 },
+    { marbles: 4, name: 'Medium', rows: 4, loose: 6, minPar: 4, maxPar: 7 },
+    { marbles: 5, name: 'Hard', rows: 4, loose: 7, minPar: 5, maxPar: 9 }
   ];
-
-  var HEADLINES = ['First drop!', 'Clean run', 'Home safe', 'Got there', 'Close call', 'Last drop!', 'The works won'];
+  var DEFAULT_MARBLES = 4;
+  var HEADLINES = ['Clean run', 'Close one', 'Home safe', 'Got there'];
 
   // ---------------------------------------------------------------- seeded numbers
   function mulberry32(a) {
@@ -72,7 +67,7 @@ var Clack = (function () {
     return o;
   }
 
-  // ---------------------------------------------------------------- days
+  // ---------------------------------------------------------------- days and levels
   function clampDay(x) {
     var n = Number(x);
     if (n !== n) return 1;                 // not a number
@@ -81,205 +76,151 @@ var Clack = (function () {
     n = Math.floor(n);
     return n < 1 ? 1 : n > DAYS ? DAYS : n;
   }
-  function weekdayOf(day) { return (clampDay(day) - 1) % 7; }
-  function specFor(day) {
-    var wd = weekdayOf(day), s = WEEK[wd];
-    return { weekday: wd, weekdayName: WEEKDAYS[wd], rows: s.rows, marbles: s.marbles, loose: s.loose,
-      wrongMin: s.wrongMin, wrongMax: s.wrongMax };
+  // A level is told by its number of marbles. Anything else is the middle level.
+  function levelOf(marbles) {
+    for (var k = 0; k < LEVELS.length; k++) if (LEVELS[k].marbles === Number(marbles)) return LEVELS[k];
+    return levelOf(DEFAULT_MARBLES);
   }
-  function nextDayOf(day) { return clampDay(day) % DAYS + 1; }
 
   // ---------------------------------------------------------------- the machine
   function flipperIndex(r, i) { return r * (r + 1) / 2 + i; }
   function flipperCount(rows) { return rows * (rows + 1) / 2; }
 
-  // Run every marble through the machine. leans[p] is the STARTING lean of flipper p.
-  function simulate(rows, marbles, leans) {
-    var st = leans.slice(), cups = [], roads = [], stops = [];
-    for (var b = 0; b < marbles; b++) {
-      var i = 0, road = [], stop = [];
-      for (var r = 0; r < rows; r++) {
-        var p = flipperIndex(r, i), d = st[p] ? 1 : 0;
-        stop.push(p); road.push(d);
-        st[p] = d ? 0 : 1;                 // the flipper tips over
-        i += d;
-      }
-      cups.push(i); roads.push(road); stops.push(stop);
+  // One marble through the machine. leans[p] is the lean of flipper p as the marble finds it.
+  //   cup    where it lands          road[r]  the way it went at row r (0 left, 1 right)
+  //   stops  the flipper it met in each row          end  the leans after it has passed
+  function dropOne(rows, leans) {
+    var st = leans.slice(), road = [], stops = [], i = 0, r, p, d;
+    for (r = 0; r < rows; r++) {
+      p = flipperIndex(r, i); d = st[p] ? 1 : 0;
+      stops.push(p); road.push(d);
+      st[p] = d ? 0 : 1;                   // the flipper tips over
+      i += d;
     }
-    return { cups: cups, roads: roads, stops: stops, end: st };
+    return { cup: i, road: road, stops: stops, end: st };
   }
+  function leansKey(leans) { return leans.join(''); }
 
-  function maskToLeans(mask, count) {
-    var a = [];
-    for (var k = 0; k < count; k++) a.push((mask >> k) & 1);
-    return a;
+  // The same march on bit masks, for the exhaustive searches: bit p of a mask is the lean of flipper p.
+  function dropMask(rows, mask) {
+    var i = 0, r, p;
+    for (r = 0; r < rows; r++) {
+      p = r * (r + 1) / 2 + i;
+      if ((mask >> p) & 1) i++;
+      mask ^= 1 << p;
+    }
+    return { cup: i, mask: mask };
   }
-  function ownCups(cups) {
-    for (var a = 0; a < cups.length; a++) for (var b = a + 1; b < cups.length; b++) if (cups[a] === cups[b]) return false;
-    return true;
-  }
+  function maskOf(leans) { var m = 0; leans.forEach(function (v, p) { if (v) m |= 1 << p; }); return m; }
+  function leansOf(mask, count) { var a = []; for (var p = 0; p < count; p++) a.push((mask >> p) & 1); return a; }
 
-  // Every setup of the board is listed. A target (one cup per marble, no cup
-  // shared) is kept only when exactly one setup produces it.
-  var targetCache = {};
-  function oneAnswerTargets(rows, marbles) {
-    var key = rows + 'x' + marbles;
-    if (targetCache[key]) return targetCache[key];
-    var P = flipperCount(rows), seen = {}, order = [];
-    for (var m = 0; m < (1 << P); m++) {
-      var leans = maskToLeans(m, P), run = simulate(rows, marbles, leans);
-      if (!ownCups(run.cups)) continue;
-      var k = run.cups.join(',');
-      if (!seen[k]) { seen[k] = { cups: run.cups, solution: leans, count: 0 }; order.push(k); }
-      seen[k].count++;
+  // Every way to play the day, from the machine as dealt: before each marble, tip any loose flippers; the marble must
+  // reach its own cup. Returns
+  //   par    the fewest flips that bring every marble home, or -1 when none can
+  //   dead   how many reachable setups (with the marbles before them home) leave the next marble no way home
+  //   plan   one way home in that many flips: { type: 'flip', flipper } and { type: 'drop' } in order
+  function search(rows, marbles, loose, start, targets) {
+    var P = flipperCount(rows), looseMask = 0, assigns = [], layers = [], cur, k, a, dead = 0;
+    loose.forEach(function (p) { looseMask |= 1 << p; });
+    var pinned = ((1 << P) - 1) & ~looseMask;
+    for (a = 0; a < (1 << loose.length); a++) {
+      var v = 0;
+      loose.forEach(function (p, j) { if ((a >> j) & 1) v |= 1 << p; });
+      assigns.push(v);
     }
-    var out = [];
-    order.forEach(function (k2) { if (seen[k2].count === 1) out.push({ cups: seen[k2].cups, solution: seen[k2].solution }); });
-    targetCache[key] = freezeDeep(out);
-    return targetCache[key];
-  }
-
-  // What one drop does, judged against the day's targets.
-  //   ok[b]   marble b reached its own cup
-  //   stray   the first marble in the wrong cup (-1 when none). The drop stops there: later marbles stay on the rail
-  //   ran     how many marbles left the rail
-  //   ring    the flipper where the stray left its right road. Shown in the practice and on the shared screen only
-  //   want    the way it should have gone there (0 left, 1 right)
-  function judge(puzzle, leans) {
-    var run = simulate(puzzle.rows, puzzle.marbles, leans), ok = [], stray = -1, ring = -1, want = -1;
-    for (var b = 0; b < puzzle.marbles; b++) {
-      ok.push(run.cups[b] === puzzle.targets[b]);
-      if (!ok[b] && stray < 0) stray = b;
+    cur = {}; cur[start] = { cost: 0, from: -1, set: 0 };
+    for (k = 0; k < marbles; k++) {
+      var next = {};
+      layers.push(cur);
+      Object.keys(cur).forEach(function (key) {
+        var mask = +key, cost = cur[key].cost, any = false;
+        assigns.forEach(function (set) {
+          var m2 = (mask & pinned) | set, run = dropMask(rows, m2);
+          if (run.cup !== targets[k]) return;
+          any = true;
+          var c2 = cost + bitsSet(mask ^ m2);
+          if (!next[run.mask] || next[run.mask].cost > c2) next[run.mask] = { cost: c2, from: mask, set: m2 };
+        });
+        if (!any) dead++;
+      });
+      cur = next;
     }
-    if (stray >= 0) {
-      for (var r = 0; r < puzzle.rows; r++) {
-        if (run.roads[stray][r] !== puzzle.roads[stray][r]) { ring = run.stops[stray][r]; want = puzzle.roads[stray][r]; break; }
-      }
+    var best = -1, bestKey = null;
+    Object.keys(cur).forEach(function (key) { if (best < 0 || cur[key].cost < best) { best = cur[key].cost; bestKey = key; } });
+    if (best < 0) return { par: -1, dead: dead, plan: [] };
+    // walk back from the best end to the start, then list the flips of each marble's turn
+    var turns = [], key2 = bestKey, layer;
+    for (k = marbles - 1; k >= 0; k--) {
+      layer = k + 1 < marbles ? layers[k + 1] : cur;
+      var node = layer[key2];
+      turns.unshift({ before: node.from, set: node.set });
+      key2 = String(node.from);
     }
-    return { leans: leans.slice(), cups: run.cups, roads: run.roads, stops: run.stops, end: run.end,
-      ok: ok, solved: stray < 0, stray: stray, ran: stray < 0 ? puzzle.marbles : stray + 1, ring: ring, want: want };
-  }
-
-  // Exact counts, used by the generator and open to the tests.
-  function countSolutions(puzzle) {
-    var P = puzzle.flippers.length, n = 0;
-    for (var m = 0; m < (1 << P); m++) {
-      var run = simulate(puzzle.rows, puzzle.marbles, maskToLeans(m, P)), hit = true;
-      for (var b = 0; b < puzzle.marbles; b++) if (run.cups[b] !== puzzle.targets[b]) { hit = false; break; }
-      if (hit) n++;
-    }
-    return n;
-  }
-  function looseLeans(puzzle, mask) {
-    var a = puzzle.start.slice();
-    puzzle.loose.forEach(function (p, k) { a[p] = (mask >> k) & 1; });
-    return a;
-  }
-  function looseMask(puzzle, leans) {
-    var m = 0;
-    puzzle.loose.forEach(function (p, k) { if (leans[p]) m |= 1 << k; });
-    return m;
-  }
-  function countLooseSolutions(puzzle) {
-    var n = 0;
-    for (var m = 0; m < (1 << puzzle.loose.length); m++) if (judge(puzzle, looseLeans(puzzle, m)).solved) n++;
-    return n;
-  }
-
-  // The patient way: drop, tip the flipper where the stray left its road, drop again.
-  // Returns the drops it takes from the starting setup, or 0 when it gets stuck.
-  function patientDrops(puzzle) {
-    var cur = puzzle.start.slice();
-    for (var n = 1; n <= MAX_DROPS; n++) {
-      var j = judge(puzzle, cur);
-      if (j.solved) return n;
-      if (!puzzle.flippers[j.ring].loose) return 0;
-      cur[j.ring] = cur[j.ring] ? 0 : 1;
-    }
-    return 0;
+    var plan = [];
+    turns.forEach(function (t) {
+      for (var p = 0; p < P; p++) if (((t.before ^ t.set) >> p) & 1) plan.push({ type: 'flip', flipper: p });
+      plan.push({ type: 'drop' });
+    });
+    return { par: best, dead: dead, plan: plan };
   }
 
   // ---------------------------------------------------------------- daily machines
-  function looseShapeOk(loose, weekday, flippers) {
-    var rowsUsed = {}, high = 0;
-    loose.forEach(function (p) { rowsUsed[flippers[p].r] = true; if (flippers[p].r <= 1) high++; });
-    if (Object.keys(rowsUsed).length < 2) return false;      // never all in one row
-    if (weekday === 0 && loose.indexOf(0) >= 0) return false; // Monday keeps the top flipper pinned
-    if (weekday >= 2 && high < 1) return false;               // from Wednesday one sits high, so changes cascade
-    return true;
-  }
-
-  // A deal a player could beat without a look at the board is turned down. off is the set of loose
-  // flippers that start wrong, as a mask over the loose list. Turned down: all of them wrong (tip
-  // every loose flipper and drop), and a lone wrong one at either end of the list (tip the first, or
-  // the last, and drop).
-  function blindDeal(off, count) {
-    var all = (1 << count) - 1;
-    return off === all || off === 1 || off === (1 << (count - 1));
+  function looseShapeOk(loose, flippers) {
+    var rowsUsed = {};
+    loose.forEach(function (p) { rowsUsed[flippers[p].r] = true; });
+    return Object.keys(rowsUsed).length >= 2;      // never all in one row
   }
 
   var puzzleCache = {};
-  function buildPuzzle(day) {
-    var d = clampDay(day);
-    if (puzzleCache[d]) return puzzleCache[d];
-    var spec = specFor(d), rows = spec.rows, marbles = spec.marbles, P = flipperCount(rows);
-    var pool = oneAnswerTargets(rows, marbles);
-
-    // No target repeats among days that share a board size.
-    var nth = 0;
-    for (var e = 1; e < d; e++) { var s = specFor(e); if (s.rows === rows && s.marbles === marbles) nth++; }
-    var order = shuffled(range(pool.length), mulberry32(seedFor(rows * 16 + marbles, 0x51)));
-    var pick = pool[order[nth % pool.length]];
-    var solved = simulate(rows, marbles, pick.solution);
-
+  // The machine of a day at a level. Tried in order, seed after seed, until one is kept: its first marble does not
+  // arrive home as dealt, every way of getting the marbles home can be finished (no dead end), and its par is
+  // within the level's range.
+  function buildPuzzle(day, marbles) {
+    var d = clampDay(day), lv = levelOf(marbles), key = d + ':' + lv.marbles;
+    if (puzzleCache[key]) return puzzleCache[key];
+    var rows = lv.rows, m = lv.marbles, P = flipperCount(rows), cups = rows + 1, attempt, p, c;
     var flippers = [];
     for (var r = 0; r < rows; r++) for (var i = 0; i <= r; i++) flippers.push({ r: r, i: i, loose: false });
-
-    for (var attempt = 0; attempt < 500; attempt++) {
-      var rnd = mulberry32(seedFor(d, attempt));
-      var loose = shuffled(range(P), rnd).slice(0, spec.loose).sort(byNumber);
-      if (!looseShapeOk(loose, spec.weekday, flippers)) continue;
-      var wrong = spec.wrongMin + Math.floor(rnd() * (spec.wrongMax - spec.wrongMin + 1));
-      var flipped = shuffled(loose, rnd).slice(0, wrong);
-      var start = pick.solution.slice(), off = 0;
-      flipped.forEach(function (p) { start[p] = start[p] ? 0 : 1; off |= 1 << loose.indexOf(p); });
-      if (blindDeal(off, loose.length)) continue;
+    for (attempt = 0; attempt < 8000; attempt++) {
+      var rnd = mulberry32(seedFor(d * 16 + m, attempt));
+      var targets = shuffled(range(cups), rnd).slice(0, m);
+      var loose = shuffled(range(P), rnd).slice(0, lv.loose).sort(byNumber);
+      if (!looseShapeOk(loose, flippers)) continue;
+      var start = 0;
+      for (p = 0; p < P; p++) if (rnd() < 0.5) start |= 1 << p;
+      if (dropMask(rows, start).cup === targets[0]) continue;       // the first marble must need a flip
+      var found = search(rows, m, loose, start, targets);
+      if (found.par < lv.minPar || found.par > lv.maxPar || found.dead > 0) continue;
       var wants = [];
-      for (var c = 0; c <= rows; c++) wants.push(pick.cups.indexOf(c));
-      var puzzle = {
-        day: d, practice: false, weekday: spec.weekday, weekdayName: spec.weekdayName,
-        rows: rows, marbles: marbles, cupCount: rows + 1,
+      for (c = 0; c < cups; c++) wants.push(targets.indexOf(c));
+      puzzleCache[key] = freezeDeep({
+        day: d, practice: false, level: m, levelName: lv.name,
+        rows: rows, marbles: m, cupCount: cups,
         flippers: flippers.map(function (q, k) { return { r: q.r, i: q.i, loose: loose.indexOf(k) >= 0 }; }),
         loose: loose,
-        targets: pick.cups.slice(),      // targets[b] = the cup marble b belongs in
-        wants: wants,                    // wants[c] = the marble cup c is waiting for, or -1 for the spare cup
-        solution: pick.solution.slice(), // the one setup that works
-        roads: solved.roads,             // the road each marble takes when it works
-        start: start,                    // how the machine arrives
-        wrong: wrong,                    // loose flippers that start on the wrong lean
-        par: wrong + 1                   // drops the patient way takes
-      };
-      if (patientDrops(puzzle) !== puzzle.par) continue;
-      puzzleCache[d] = freezeDeep(puzzle);
-      return puzzleCache[d];
+        targets: targets,                // targets[b] = the cup marble b belongs in
+        wants: wants,                    // wants[c] = the marble cup c is waiting for, or -1 for a spare cup
+        start: leansOf(start, P),        // how the machine arrives
+        par: found.par,                  // the fewest flips that bring every marble home
+        plan: found.plan                 // one way to do it
+      });
+      return puzzleCache[key];
     }
-    throw new Error('no machine found for day ' + d);
+    throw new Error('no machine found for day ' + d + ' at ' + m + ' marbles');
   }
 
-  // The practice machine of the tutorial: two rows, two marbles, three cups, one loose flipper.
-  // Marble 1 is home as dealt. Marble 2 takes the other road at the top, since marble 1 tipped it,
-  // and the loose flipper sends it to the spare cup until the player tips it.
+  // The practice machine of the tutorial: two rows, two marbles, three cups, one loose flipper. Marble 1 is home as
+  // dealt, and it tips the top flipper. Marble 2 then takes the other road at the top and the loose flipper sends it
+  // to the spare cup, until the player tips it.
   var practiceCache = null;
   function practicePuzzle() {
     if (practiceCache) return practiceCache;
-    var solution = [0, 0, 0];
     practiceCache = freezeDeep({
-      day: 0, practice: true, weekday: -1, weekdayName: 'Practice',
+      day: 0, practice: true, level: 2, levelName: 'Practice',
       rows: 2, marbles: 2, cupCount: 3,
       flippers: [{ r: 0, i: 0, loose: false }, { r: 1, i: 0, loose: false }, { r: 1, i: 1, loose: true }],
       loose: [2], targets: [0, 1], wants: [0, 1, -1],
-      solution: solution, roads: simulate(2, 2, solution).roads,
-      start: [0, 0, 1], wrong: 1, par: 2
+      start: [0, 0, 1], par: 1, plan: [{ type: 'drop' }, { type: 'flip', flipper: 2 }, { type: 'drop' }]
     });
     return practiceCache;
   }
@@ -290,17 +231,19 @@ var Clack = (function () {
       day: puzzle.day,
       puzzle: puzzle,
       practice: puzzle.practice,
-      leans: puzzle.start.slice(),   // the player's setup: starting lean of every flipper
-      drops: 0,
-      flips: 0,
+      leans: puzzle.start.slice(),   // the machine as it stands: what the next marble will find
+      k: 0,                          // the marble on the gate: 0-based
+      homes: [],                     // the cup each marble at home is in
+      flips: 0,                      // flips made so far: the score
       since: 0,                      // flips made since the last drop
-      history: [],                   // one judged run per drop
-      outcome: null,                 // null | 'solved' | 'failed'
-      score: null,                   // drops used, or FAIL_SCORE
-      screen: 'play'                 // 'play' | 'result' | 'community'
+      tried: [],                     // settings this marble has already missed from
+      history: [],                   // one run per drop: { b, ok, cup, road, stops }
+      outcome: null,                 // null | 'solved'
+      score: null,                   // the flips, once every marble is home (at most CAP)
+      screen: 'play'                 // 'play' | 'result'
     });
   }
-  function createGame(day) { return stateOf(buildPuzzle(day)); }
+  function createGame(day, marbles) { return stateOf(buildPuzzle(day, marbles)); }
   function createPractice() { return stateOf(practicePuzzle()); }
 
   function copyWith(state, changes) {
@@ -309,51 +252,40 @@ var Clack = (function () {
     Object.keys(changes).forEach(function (k) { next[k] = changes[k]; });
     return freezeDeep(next);
   }
-
-  function sameLeans(a, b) {
-    for (var k = 0; k < a.length; k++) if (a[k] !== b[k]) return false;
-    return true;
-  }
-  // 1-based number of the earlier drop that used this exact setup, else 0.
-  function triedBefore(state) {
-    for (var n = 0; n < state.history.length; n++) if (sameLeans(state.history[n].leans, state.leans)) return n + 1;
-    return 0;
-  }
+  function triedBefore(state) { return state.tried.indexOf(leansKey(state.leans)) >= 0; }
   function onBoard(state, flipper) {
     return Number.isInteger(flipper) && flipper >= 0 && flipper < state.puzzle.flippers.length;
   }
   function canFlip(state, flipper) {
     return state.screen === 'play' && state.outcome === null && onBoard(state, flipper) && state.puzzle.flippers[flipper].loose;
   }
-  function canDrop(state) {
-    return state.screen === 'play' && state.outcome === null && state.drops < MAX_DROPS && triedBefore(state) === 0;
-  }
+  function canDrop(state) { return state.screen === 'play' && state.outcome === null && !triedBefore(state); }
 
   // The words the game says. A refusal is two or three words: why not, or what to do instead.
   var WORDS = {
-    pinned: 'Bolted down', tried: 'Already tried', tip: 'Tip a flipper', stray: 'Wrong cup', busy: 'Marbles first',
-    rail: 'Tap Drop', next: 'Next marble', skip: 'Tap to skip', see: 'See everyone', nextDay: 'Next day',
-    copy: 'Copy', copied: 'Copied', failed: 'Failed', done: 'Day done', home: 'All home',
-    goal: 'Send each marble to its own cup.', thread: 'Which flipper fooled you first?',
-    cup: 'Home', answer: 'The answer'
+    pinned: 'Bolted down', tried: 'Already tried', tip: 'Tip a flipper', stray: 'Wrong cup', busy: 'Marble rolling',
+    rail: 'Tap Drop', skip: 'Tap to skip', copy: 'Copy', copied: 'Copied', failed: 'Failed', home: 'All home',
+    goal: 'Send each marble to its own cup.', cup: 'Home', flips: 'Flips', par: 'Par',
+    pick: 'One marble at a time. Fewest flips wins.', pickCap: 'Pick a level', practice: 'Practice', today: 'Today', levels: 'Levels',
+    tomorrow: 'Tomorrow'
   };
-  // Why a move is turned away, or '' when it is allowed or is no move at all. A refused move costs nothing.
   // The tutorial's words: one sentence a step, eight words or fewer, then the last card.
   var TUTORIAL = {
-    steps: ['Marbles roll the way a flipper leans.', 'Each marble flips the flipper it hits.', 'Tip loose flippers to send each marble home.'],
-    done: 'Get every marble home in six drops.', go: 'Play today'
+    steps: ['Marbles roll the way a flipper leans.', 'Each marble tips the flippers it hits.', 'Tip the loose flipper, then drop.'],
+    done: 'Fewest flips wins.', go: 'Play today'
   };
+  // Why a move is turned away, or '' when it is allowed or is no move at all. A refused move costs nothing.
   function refusal(state, action) {
     if (!state || !action || state.screen !== 'play' || state.outcome !== null) return '';
     if (action.type === 'flip') return onBoard(state, action.flipper) && !state.puzzle.flippers[action.flipper].loose ? WORDS.pinned : '';
     if (action.type === 'drop') return triedBefore(state) ? (state.since === 0 ? WORDS.tip : WORDS.tried) : '';
     return '';
   }
-  // What the main button says: the drops left ride on it, and it goes dull over a setting already tried.
+  // What the main button says: which marble goes next, and it goes dull over a setting that has already missed.
   function mainWords(state) {
-    if (state.outcome !== null) return { text: state.practice ? WORDS.home : WORDS.done, dull: true };
+    if (state.outcome !== null) return { text: state.practice ? WORDS.home : 'Day done', dull: true };
     if (triedBefore(state)) return { text: state.since === 0 ? WORDS.tip : WORDS.tried, dull: true };
-    return { text: 'Drop, ' + (MAX_DROPS - state.drops) + ' left', dull: false };
+    return { text: 'Drop marble ' + (state.k + 1), dull: false };
   }
 
   function act(state, action) {
@@ -366,165 +298,60 @@ var Clack = (function () {
         return copyWith(state, { leans: leans, flips: state.flips + 1, since: state.since + 1 });
       case 'drop':
         if (!canDrop(state)) return state;
-        // The run is judged from the player's setting, which is left as it was: a miss gives it back.
-        var run = judge(state.puzzle, state.leans), drops = state.drops + 1;
-        var done = run.solved ? 'solved' : (!state.practice && drops >= MAX_DROPS) ? 'failed' : null;
+        var run = dropOne(state.puzzle.rows, state.leans), b = state.k, ok = run.cup === state.puzzle.targets[b];
+        var entry = { b: b, ok: ok, cup: run.cup, road: run.road, stops: run.stops };
+        if (!ok) {
+          // The marble goes back to the rail and the flippers stay as the player set them for it.
+          return copyWith(state, { since: 0, tried: state.tried.concat([leansKey(state.leans)]), history: state.history.concat([entry]) });
+        }
+        var done = b + 1 >= state.puzzle.marbles;
         return copyWith(state, {
-          drops: drops, since: 0,
-          history: state.history.concat([run]),
-          outcome: done,
-          score: done === 'solved' ? drops : done === 'failed' ? FAIL_SCORE : null,
+          leans: run.end, k: b + 1, homes: state.homes.concat([run.cup]), since: 0, tried: [],
+          history: state.history.concat([entry]),
+          outcome: done ? 'solved' : null,
+          score: done ? Math.min(state.flips, CAP) : null,
           screen: done && !state.practice ? 'result' : 'play'
         });
-      case 'community':
-        return state.screen === 'result' ? copyWith(state, { screen: 'community' }) : state;
-      case 'next':
-        return state.screen === 'community' ? createGame(nextDayOf(state.day)) : state;
       default:
         return state;
     }
   }
 
   function lastRun(state) { return state.history.length ? state.history[state.history.length - 1] : null; }
+  // Drops that went to the wrong cup.
+  function misses(state) { return state.history.filter(function (h) { return !h.ok; }).length; }
 
-  // Taps that finish the day from here: tip what is wrong, then drop.
-  function solutionSteps(state) {
-    var steps = [];
-    if (state.screen !== 'play' || state.outcome !== null) return steps;
-    state.puzzle.loose.forEach(function (p) {
-      if (state.leans[p] !== state.puzzle.solution[p]) steps.push({ type: 'flip', flipper: p });
-    });
-    steps.push({ type: 'drop' });
-    return steps;
-  }
-  // A whole day the way a player might take it: one look-see drop, the fix, the winning drop, the crowd, and on to tomorrow.
-  function scriptedDay(day) {
-    var g = createGame(day), steps = [{ type: 'drop' }];
-    g = act(g, steps[0]);
-    return steps.concat(solutionSteps(g), [{ type: 'community' }, { type: 'next' }]);
-  }
-
-  // On day one a single marble drops per tap, so each flip is seen.
-  function oneByOne(day) { return clampDay(day) === 1; }
+  // A whole day the way a player might take it: a look-see drop of the first marble as dealt (it misses), then the
+  // fewest flips from there, marble by marble.
+  function scriptedDay(day, marbles) { return [{ type: 'drop' }].concat(buildPuzzle(day, marbles).plan); }
 
   // ---------------------------------------------------------------- the result
-  // Home on the first or second drop is three pips, on the third to sixth is two, out of drops is one.
-  function markFor(score) { return score <= 2 ? 3 : score <= MAX_DROPS ? 2 : 1; }
-  function headline(score) { return HEADLINES[Math.max(1, Math.min(FAIL_SCORE, score)) - 1]; }
+  // At par is three pips. Up to NEAR flips over is two. More is one.
+  function markFor(flips, par) { return flips <= par ? 3 : flips - par <= NEAR ? 2 : 1; }
+  function headline(flips, par) {
+    var over = flips - par;
+    return over <= 0 ? HEADLINES[0] : over === 1 ? HEADLINES[1] : over <= NEAR ? HEADLINES[2] : HEADLINES[3];
+  }
   function summary(state) {
     if (!state || state.score === null) return null;
-    var home = state.outcome === 'solved';
-    return { score: state.score, mark: markFor(state.score), home: home, headline: headline(state.score),
-      lead: home ? 'Home on drop' : 'Out after drop', drop: state.drops, of: 'of ' + MAX_DROPS };
+    var par = state.puzzle.par, flips = state.flips;
+    return { score: state.score, flips: flips, par: par, mark: markFor(flips, par), headline: headline(flips, par),
+      lead: WORDS.flips, of: WORDS.par + ' ' + par };
   }
-  // One line to share that gives nothing away: a cross for each drop that missed, a ring for the one that got home.
-  function copyLine(day, score) {
-    var home = score <= MAX_DROPS, marks = '';
-    for (var n = 1; n < (home ? score : FAIL_SCORE); n++) marks += 'x';
-    return 'Clackworks #' + clampDay(day) + ' ' + marks + (home ? 'O' : '') + ' ' +
-      (home ? 'Home on drop ' + score + ' of ' + MAX_DROPS : 'Out of drops');
-  }
-
-  // ---------------------------------------------------------------- sample players
-  // Seeded stand-ins who each play the day through createGame and act. A stand-in reads ahead a
-  // little (by skill), then after each miss mostly tips the flipper where the stray left its road,
-  // and sometimes fiddles with another one too.
-  function playStandIn(day, rnd) {
-    var g = createGame(day), puzzle = g.puzzle, loose = puzzle.loose;
-    var skill = rnd(), care = 0.45 + 0.5 * rnd();
-    var tries = [], guard;
-    function flip(p) { g = act(g, { type: 'flip', flipper: p }); }
-    function anyLoose() { return loose[Math.floor(rnd() * loose.length)]; }
-    function setLoose(mask) {
-      loose.forEach(function (p, k) { if (g.leans[p] !== ((mask >> k) & 1)) flip(p); });
-    }
-
-    loose.forEach(function (p) {
-      if (rnd() < skill * skill * 0.9) { if (g.leans[p] !== puzzle.solution[p]) flip(p); }
-    });
-    if (rnd() < 0.3) flip(anyLoose());
-
-    while (g.outcome === null) {
-      guard = 0;
-      while (triedBefore(g) && guard++ < 12) flip(anyLoose());
-      if (triedBefore(g)) {
-        // still a setup already tried: walk to the first one that is new
-        for (var m = 0; m < (1 << loose.length); m++) {
-          if (tries.indexOf(m) < 0) { setLoose(m); break; }
-        }
-      }
-      tries.push(looseMask(puzzle, g.leans));
-      g = act(g, { type: 'drop' });
-      if (g.outcome !== null) break;
-      var run = lastRun(g);
-      if (puzzle.flippers[run.ring].loose && rnd() < care) {
-        flip(run.ring);
-      } else {
-        var onRoad = run.stops[run.stray].filter(function (p) { return puzzle.flippers[p].loose; });
-        flip(onRoad.length ? onRoad[Math.floor(rnd() * onRoad.length)] : anyLoose());
-      }
-      if (rnd() < 0.3 * (1 - skill)) flip(anyLoose());
-    }
-    return { score: g.score, firstRing: g.history[0].solved ? -1 : g.history[0].ring, tries: tries };
-  }
-
-  var crowdCache = {};
-  function crowd(day) {
-    var d = clampDay(day);
-    if (crowdCache[d]) return crowdCache[d];
-    var puzzle = buildPuzzle(d), base = mulberry32(seedFor(d, 0x7C));
-    var size = 160 + Math.floor(base() * 81);
-    var players = [], hist = [0, 0, 0, 0, 0, 0, 0], fooled = [], missedFirst = 0, solved = 0, p;
-    for (p = 0; p < puzzle.flippers.length; p++) fooled.push(0);
-    for (var n = 0; n < size; n++) {
-      var res = playStandIn(d, mulberry32(seedFor(d * 1000 + n, 0x3D)));
-      players.push(res);
-      hist[res.score - 1]++;
-      if (res.score < FAIL_SCORE) solved++;
-      if (res.firstRing >= 0) { missedFirst++; fooled[res.firstRing]++; }
-    }
-    var culprit = -1, most = 0;
-    for (p = 0; p < fooled.length; p++) if (fooled[p] > most) { most = fooled[p]; culprit = p; }
-    crowdCache[d] = freezeDeep({
-      day: d, size: size, players: players,
-      hist: hist,                                  // hist[0..5] = home on drop 1..6, hist[6] = ran out
-      solved: solved, solvedPct: Math.round(100 * solved / size),
-      missedFirst: missedFirst,                    // sample players whose first drop missed
-      fooled: fooled,                              // fooled[p] = how many first drops strayed at flipper p
-      culprit: culprit,                            // the flipper most first drops strayed at
-      culpritCount: most
-    });
-    return crowdCache[d];
-  }
-
-  // The bars on the result: how many sample players got home on each drop, and which column is the player's own.
-  function bars(day, score) {
-    var c = crowd(day), max = 0, bins = [];
-    c.hist.forEach(function (n, k) {
-      if (n > max) max = n;
-      bins.push({ label: k < MAX_DROPS ? String(k + 1) : 'Out', count: n, you: score === k + 1 });
-    });
-    return { size: c.size, max: max, bins: bins, caption: c.size + ' sample players, by drop' };
-  }
-  // The shared screen: the flipper that fooled most sample players, and the one where the player's own first drop strayed.
-  function shared(day, state) {
-    var c = crowd(day), first = state && state.history.length ? state.history[0] : null;
-    return { size: c.size, culprit: c.culprit, count: c.culpritCount, yours: first && !first.solved ? first.ring : -1,
-      line: c.culpritCount + ' of ' + c.size + ' sample players slipped here first.', thread: WORDS.thread };
+  // One line to share that gives nothing away: the level, the flips and the par.
+  function copyLine(day, marbles, flips, par) {
+    return 'Clackworks #' + clampDay(day) + ' ' + levelOf(marbles).name + ': ' + flips + (flips === 1 ? ' flip' : ' flips') + ', par ' + par;
   }
 
   return {
-    DAYS: DAYS, MAX_DROPS: MAX_DROPS, FAIL_SCORE: FAIL_SCORE, WEEKDAYS: WEEKDAYS, WORDS: WORDS, TUTORIAL: TUTORIAL, HEADLINES: HEADLINES,
+    DAYS: DAYS, CAP: CAP, NEAR: NEAR, LEVELS: LEVELS, DEFAULT_MARBLES: DEFAULT_MARBLES, HEADLINES: HEADLINES, WORDS: WORDS, TUTORIAL: TUTORIAL,
     mulberry32: mulberry32, seedFor: seedFor,
-    clampDay: clampDay, weekdayOf: weekdayOf, specFor: specFor, nextDayOf: nextDayOf,
-    flipperIndex: flipperIndex, flipperCount: flipperCount, simulate: simulate, judge: judge,
-    oneAnswerTargets: oneAnswerTargets, countSolutions: countSolutions, countLooseSolutions: countLooseSolutions,
-    looseLeans: looseLeans, looseMask: looseMask, patientDrops: patientDrops, blindDeal: blindDeal,
+    clampDay: clampDay, levelOf: levelOf,
+    flipperIndex: flipperIndex, flipperCount: flipperCount, dropOne: dropOne, search: search,
     buildPuzzle: buildPuzzle, practicePuzzle: practicePuzzle, createGame: createGame, createPractice: createPractice, act: act,
-    canFlip: canFlip, canDrop: canDrop, triedBefore: triedBefore, lastRun: lastRun, refusal: refusal, mainWords: mainWords,
-    solutionSteps: solutionSteps, scriptedDay: scriptedDay, oneByOne: oneByOne,
-    markFor: markFor, headline: headline, summary: summary, copyLine: copyLine,
-    crowd: crowd, bars: bars, shared: shared
+    canFlip: canFlip, canDrop: canDrop, triedBefore: triedBefore, lastRun: lastRun, misses: misses, refusal: refusal, mainWords: mainWords,
+    scriptedDay: scriptedDay, markFor: markFor, headline: headline, summary: summary, copyLine: copyLine,
+    maskOf: maskOf, leansOf: leansOf, dropMask: dropMask
   };
 })();
 

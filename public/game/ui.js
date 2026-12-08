@@ -185,7 +185,7 @@
     st.run = { j: L.lastRun(after), next: 0 };
     S.moved = true;
     // the hub is told the moment the day is decided, before any of it is shown
-    if (after.outcome && st === S.today) { sum = L.summary(after); Core.report('done', { score: sum.score, mark: sum.mark }); }
+    if (after.outcome && st === S.today) { sum = L.summary(after); Core.report('done', { score: sum.score, mark: sum.mark, share: L.copyLine(S.day, sum.score) }); }
     noPlate();
     press();
     paint();

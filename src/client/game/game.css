@@ -1,0 +1,12 @@
+/* Clackworks' Reddit touches, laid over the shared screen's own slots (style.css .line and .thread)
+   in the same paper and ink. Coral marks the one move, sharing, as it marks every plank. */
+#rd-stats { position: absolute; left: 12px; right: 12px; top: 58px; height: 58px; z-index: 3; box-sizing: border-box; padding: 4px 8px;
+  display: grid; place-items: center; background: var(--paper); border-radius: 9px; box-shadow: 0 2px 0 var(--dark);
+  text-align: center; font-size: 20px; line-height: 25px; text-wrap: balance; }
+#rd-stats[hidden], #rd-share[hidden] { display: none; }
+#rd-share { position: absolute; left: 12px; right: 12px; top: 392px; height: 40px; z-index: 3; margin: 0; padding: 0 8px; border-radius: 9px;
+  background: var(--coral); color: var(--paper); font: 400 20px/1 "Chelsea Market", serif; text-transform: uppercase; white-space: nowrap; cursor: pointer;
+  box-shadow: inset 0 2px 0 rgba(255, 249, 236, 0.3), inset 0 -3px 0 rgba(67, 38, 15, 0.3), 0 3px 0 rgba(67, 38, 15, 0.4); }
+#rd-share:disabled { background: var(--shade); color: var(--ink); cursor: default; box-shadow: inset 0 2px 0 rgba(255, 249, 236, 0.3), inset 0 -2px 0 rgba(67, 38, 15, 0.2); }
+#frame[data-w="320"] #rd-stats { font-size: 18px; line-height: 22px; }
+#frame[data-w="320"] #rd-share { font-size: 18px; }

@@ -12,7 +12,9 @@ const path = require('path');
 const vm = require('vm');
 const ROOT = path.join(__dirname, '..', '..');
 const GAME = path.join(ROOT, 'public', 'game');
-const L = require(path.join(GAME, 'logic.js'));
+// The repo is "type": "module", so require() would miss each file's module.exports line. Run the file as the page does, as a plain script.
+function load(name) { const file = path.join(GAME, name), m = { exports: {} }; vm.runInNewContext(fs.readFileSync(file, 'utf8'), { module: m, Math, console }, { filename: file }); return m.exports; }
+const L = load('logic.js');
 
 let passed = 0;
 const failures = [];
@@ -662,7 +664,7 @@ function linesOf(f, text, px, width) {
   text.split(' ').forEach((w) => { const next = line ? line + ' ' + w : w; if (f.width(next, px) <= width) line = next; else { n++; line = w; } });
   return n;
 }
-const A = require(path.join(GAME, 'art.js'));
+const A = load('art.js');
 const FONTS = path.join(ROOT, 'public', 'assets', 'fonts');
 const cm = face(path.join(FONTS, 'chelsea-market', 'chelseamarket-regular.ttf')), sn = face(path.join(FONTS, 'sniglet', 'sniglet-regular.ttf'));
 {
@@ -754,7 +756,7 @@ section('the machine sits inside its box, with targets a thumb can hit');
 
 // ------------------------------------------------------------------ 15. colors
 section('eight colors, and ink that can be read');
-const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
+const read = (f) => fs.readFileSync(f === 'index.html' ? path.join(ROOT, 'src', 'client', 'index.html') : f === 'NOTES.md' ? path.join(ROOT, 'docs', 'CLACKWORKS-NOTES.md') : path.join(GAME, f), 'utf8');
 {
   const C = A.C, own = ['style.css', 'art.js', 'ui.js', 'index.html'].map(read).join('\n');
   const lum = (h) => { const v = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
@@ -772,16 +774,17 @@ const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
 // ------------------------------------------------------------------ 16. the folder
 section('the folder');
 {
-  const here = fs.readdirSync(__dirname).sort();
-  eq(here, ['NOTES.md', 'art.js', 'index.html', 'logic.js', 'sounds.js', 'style.css', 'test.js', 'ui.js'], 'the folder holds these files and no others');
+  const here = fs.readdirSync(GAME).sort();
+  eq(here, ['art.js', 'logic.js', 'sounds.js', 'style.css', 'ui.js'], 'public/game holds these files and no others');
   const text = {};
-  here.forEach((f) => { text[f] = read(f); });
+  here.concat(['index.html', 'NOTES.md']).forEach((f) => { text[f] = read(f); });
   const page = text['index.html'], ui = text['ui.js'];
-  check(/\.\.\/core\/core\.js/.test(page) && /\.\.\/core\/core\.css/.test(page), 'the page is on the shared script');
+  check(/\/core\/core\.js/.test(fs.readFileSync(path.join(ROOT, 'src', 'client', 'shell', 'bridge.ts'), 'utf8')) && /\/core\/core\.css/.test(page), 'the page is on the shared script');
   check(!/kit\//.test(page + ui + text['style.css']), 'nothing of the old kit is linked');
   check(/chelsea-market\/chelseamarket-regular\.css/.test(page) && /sniglet\/sniglet-regular\.css/.test(page), 'both faces come from the assets');
   check(/data-goal/.test(page) && /data-main/.test(page) && (page.match(/data-board/g) || []).length === 3, 'the marks are on the page');
   check(!/ on[a-z]+="/.test(page) && !/<a\b/.test(page), 'the page has no inline handler and no link');
+  check(!/<script(?![^>]*\bsrc=)/.test(page), 'the page has no inline script');
   const web = new RegExp('h' + 'ttps?:|w' + 'ww\\.', 'i');
   Object.keys(text).forEach((f) => {
     if (f !== 'sounds.js') check(!web.test(text[f]), f + ' holds no web address');
@@ -795,11 +798,10 @@ section('the folder');
   check(listens.length === 1 && /'click'$/.test(listens[0]), 'the page listens for taps and nothing else');
   check(!/localStorage|sessionStorage|fetch\(|XMLHttpRequest|setInterval/.test(ui + text['art.js'] + text['logic.js']), 'nothing is kept or fetched outside the shared script');
   const banned = new RegExp('str' + 'eak', 'i');
-  ['index.html', 'ui.js', 'style.css', 'logic.js', 'art.js', 'NOTES.md'].forEach((f) => check(!banned.test(text[f]), f + ' shows no run of days'));
+  ['index.html', 'ui.js', 'style.css', 'logic.js', 'art.js'].forEach((f) => check(!banned.test(text[f]), f + ' shows no run of days'));
   const notes = text['NOTES.md'];
-  check(/[^\n]\n$/.test(notes), 'NOTES.md ends with one newline');
-  check(!/\.\.\//.test(notes), 'NOTES.md points at nothing outside this folder');
-  ['Goal line', 'Tutorial script', 'Theme sheet', 'Sound table', 'Word counts', 'Smallest text', 'What the prototype fakes', 'Rules that changed'].forEach((h) => check(notes.indexOf('## ' + h) >= 0, 'NOTES.md has the part "' + h + '"'));
+  check(/[^\n]\n$/.test(notes), 'the notes end with one newline');
+  ['Goal line', 'Tutorial script', 'Theme sheet', 'Sound table', 'Word counts', 'Smallest text', 'What the prototype fakes', 'Rules that changed'].forEach((h) => check(notes.indexOf('## ' + h) >= 0, 'the notes have the part on ' + h));
 }
 
 console.log((failures.length ? 'FAIL: ' + failures.length + ' checks failed, ' : 'PASS: ') + passed + ' checks passed');

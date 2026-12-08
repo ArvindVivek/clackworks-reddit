@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clackworks</title>
+<link rel="stylesheet" href="/core/core.css">
+<link rel="stylesheet" href="/assets/fonts/chelsea-market/chelseamarket-regular.css">
+<link rel="stylesheet" href="/assets/fonts/sniglet/sniglet-regular.css">
+<link rel="stylesheet" href="/game/style.css">
+<script type="module" src="./shell/bridge.ts"></script>
+</head>
+<body class="booting">
+<div id="boot" role="status" aria-label="Loading"><i></i></div>
+<main id="frame">
+  <div class="wood" id="wood" aria-hidden="true"></div>
+  <header class="crown">
+    <button type="button" class="knob" id="help" aria-label="How to play"><span>?</span></button>
+    <div class="brand"><h1 class="name">Clackworks</h1><span class="day" id="day">#1</span></div>
+    <button type="button" class="knob" id="sound" aria-label="Sound is on"></button>
+  </header>
+  <p class="goal" id="goal" data-goal><span>Send each marble</span> <span>to its own cup.</span></p>
+  <section class="machine" id="machine" data-board></section>
+  <section class="box" id="result" hidden>
+    <div class="band" id="band"><i class="star" aria-hidden="true"></i><h2 class="headline" id="headline"></h2><i class="star" aria-hidden="true"></i></div>
+    <div class="score">
+      <span class="lead" id="lead"></span>
+      <span class="big"><i id="bigart" aria-hidden="true"></i><b id="score">0</b></span>
+      <span class="of" id="of"></span>
+    </div>
+    <div class="pips" id="pips"></div>
+    <div class="bars" id="bars" data-board></div>
+    <p class="cap" id="cap"></p>
+  </section>
+  <section class="shared" id="shared" hidden>
+    <p class="line" id="line"></p>
+    <div class="mini" id="mini" data-board></div>
+    <p class="thread" id="thread"></p>
+  </section>
+  <footer class="foot">
+    <button type="button" class="plank quiet" id="copy" hidden>Copy</button>
+    <button type="button" class="plank" id="main" data-main><span id="mainlabel">Drop, 6 left</span></button>
+  </footer>
+</main>
+</body>
+</html>

@@ -2,7 +2,7 @@
 
 A wooden marble machine. Marbles drop in order from a rail, each one meets one flipper in every row, rolls off the side it leans to and tips it the other way. I set the loose flippers so that every marble lands in the cup with its own number, in six drops or fewer.
 
-Files: `index.html` (the page), `style.css` (the look), `logic.js` (the rules, runs in Node), `art.js` (every picture, the layout and the timing of a drop), `ui.js` (the page's wiring and the self-test), `sounds.js` (nine recorded sounds as text), `test.js` (`node test.js`).
+In the Reddit app the page is `src/client/index.html` and the game files are in `public/game/`; the daily shell is described in `docs/DAILY-SHELL.md`. The prototype's files: `index.html` (the page), `style.css` (the look), `logic.js` (the rules, runs in Node), `art.js` (every picture, the layout and the timing of a drop), `ui.js` (the page's wiring and the self-test), `sounds.js` (nine recorded sounds as text), `test.js`, now `tests/game/clackworks.test.cjs` (`npm run test:game`).
 
 ## Goal line
 
@@ -64,7 +64,7 @@ The wooden dice pack came with no license file of its own. Its page gives it as 
 - The record. Whether the tutorial has been seen and whether the sound is off are kept by the shared script in the browser, standing in for the player's row on the server.
 - The calendar. The day is a number from 1 to 30 taken from the address, and Next day moves on at once.
 - The thread. The question on the shared screen is only shown. Nothing is posted.
-- The count of days played in a row is left out. It needs the server's record, so it belongs to the full build, on the result.
+- The count of days played in a row was left out of the prototype. In the Reddit app the server keeps it, and the shared screen shows it in one line with the real number of players and the share of them the player beat (the result screen has no free room for it). A button on that screen posts the share line as a comment.
 
 ## Rules that changed
 

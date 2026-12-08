@@ -2,6 +2,10 @@
 
 Devvit Web 0.15.6 app `clackworks-daily`. The game runs inside the daily shell; read `docs/DAILY-SHELL.md` first, and `docs/CLACKWORKS-NOTES.md` for the rules.
 
+## Status
+
+Done. Live as version 0.0.5 of `clackworks-daily` on r/clackworks_daily_dev (day 1 post: https://www.reddit.com/r/clackworks_daily_dev/comments/1yfqdgb). Gate green (166,101 rules checks, Vitest 30, Playwright 129). Submission copy in `docs/SUBMISSION.md`, images and video in `docs/media/`. Upload, install and push happen only on request.
+
 ## Gate
 
 `npm run gate` (Clackworks e2e port 4334, set in `playwright.config.ts`): game rules (`tests/game/clackworks.test.cjs`), Vitest, `tsc --build`, ESLint, `vite build`, Playwright (`tests/e2e`: `day.spec.ts` at 390x512 and 320 wide, and `fit.spec.ts`, the fit matrix below; /api mocked). Screenshots land in `test-results/shots/` (Playwright empties that folder at the start of every run).

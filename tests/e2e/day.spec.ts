@@ -9,6 +9,7 @@ const DAY = 3;
 type Mock = {
   username: string | null;
   players?: number;
+  day?: number;
   failApi?: boolean;
   record: Record<string, unknown>;
   finished: boolean;
@@ -35,7 +36,7 @@ async function mockApi(page: Page, m: Mock): Promise<void> {
     const mine = () => stats(m.players ?? 1234, m.username ? 4 : 0);
     if (path === 'init') {
       const init: InitResponse = {
-        day: DAY,
+        day: m.day ?? DAY,
         username: m.username,
         record: m.record,
         stats: m.finished ? mine() : null,
@@ -137,7 +138,7 @@ test('logged in: a full day ends on the real numbers and shares as a comment', a
   const share = page.locator('#copy');
   await expect(share).toHaveText('Share as a comment');
   await expect(share).toBeInViewport();
-  await expect(page.locator('#mainlabel')).toHaveText('Next day');
+  await expect(page.locator('#mainlabel')).toHaveText('Practice');
   expect(await overflowing(page)).toEqual([]);
   await page.screenshot({ path: `${SHOTS}/end-logged-in-${info.project.name}.png` });
 
@@ -222,6 +223,56 @@ test('reload: a part-played day resumes where it was', async ({ page }, info) =>
   expect(errors).toEqual([]);
 });
 
+test('practice: Next day offers an earlier day, never a later one, and never touches today', async ({ page }, info) => {
+  const m = newMock({ username: 'tester' });
+  const errors = watchErrors(page, false);
+  await mockApi(page, m);
+  await page.goto('/index.html#tut=0');
+  await playDay(page);
+  await expect(page.locator('#mainlabel')).toHaveText('Practice');
+  await page.waitForTimeout(1200);
+  const kept = m.record['today:clackworks'];
+  await page.locator('#main').click();
+  await expect(page.locator('#frame')).toHaveAttribute('data-view', 'play');
+  await expect(page.locator('#day')).toHaveText(info.project.name.includes('320') ? 'Practice' : `#${DAY - 1} · Practice`);
+  // the longer header ("#2 · Practice") stays between the two knobs
+  const gaps = await page.evaluate(() => {
+    const r = (q: string) => document.querySelector(q)!.getBoundingClientRect();
+    const name = r('.name'), day = r('#day'), help = r('#help'), sound = r('#sound');
+    return { left: name.left - help.right, right: sound.left - day.right };
+  });
+  expect(gaps.left).toBeGreaterThan(2);
+  expect(gaps.right).toBeGreaterThan(2);
+  await page.screenshot({ path: `${SHOTS}/practice-${info.project.name}.png` });
+  // a move in the practice day is not kept, so today's record stays as it was
+  await page.locator('#main').click();
+  await page.waitForTimeout(1500);
+  expect(m.record['today:clackworks']).toEqual(kept);
+  expect(m.posted['done']).toHaveLength(1);
+  // the post still reopens on today's result
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(page.locator('#frame')).toHaveAttribute('data-view', 'result');
+  await expect(page.locator('#day')).toHaveText(`#${DAY}`);
+  expect(errors).toEqual([]);
+});
+
+test('the first day has no earlier day: Next day waits for tomorrow and opens nothing', async ({ page }) => {
+  const m = newMock({ username: 'tester', day: 1 });
+  const errors = watchErrors(page, false);
+  await mockApi(page, m);
+  await page.goto('/index.html#tut=0&demo=result');
+  await expect(page.locator('#frame')).toHaveAttribute('data-view', 'result');
+  await expect(page.locator('#mainlabel')).toHaveText('Tomorrow');
+  await expect(page.locator('#main')).toHaveClass(/dull/);
+  await page.waitForTimeout(500);
+  await page.locator('#main').click();
+  await page.waitForTimeout(500);
+  await expect(page.locator('#frame')).toHaveAttribute('data-view', 'result');
+  await expect(page.locator('#day')).toHaveText('#1');
+  expect(errors).toEqual([]);
+});
+
 test('logged out: the day still counts locally and asks to log in to keep the streak', async ({ page }, info) => {
   const m = newMock();
   const errors = watchErrors(page, false);
@@ -258,8 +309,8 @@ test('server down: the game plays from local state and keeps Copy', async ({ pag
   await page.goto('/index.html#tut=0');
   await playDay(page);
 
-  await expect(page.locator('#bars .col')).toHaveCount(0);
-  await expect(page.locator('#cap')).toBeEmpty();
+  await expect(page.locator('#bars')).toBeHidden();
+  await expect(page.locator('#cap')).toBeHidden();
   await expect(page.locator('#copy')).toHaveText('Copy');
   expect(await overflowing(page)).toEqual([]);
   await page.screenshot({ path: `${SHOTS}/end-offline-${info.project.name}.png` });

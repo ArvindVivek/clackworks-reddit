@@ -1,23 +1,32 @@
-// Clackworks' adapter to the daily shell: the scripts to load after Core, and the day's real numbers
-// handed to the game's own result screen (public/game/ui.js, window.ClackUI). The result shows one
-// bar of marbles per mark with the number of players who ended on it, one line under them, and the
-// key beside Next day: "Share as a comment" (or "Log in to keep your streak" when logged out).
-// With no numbers (the server could not be reached) the key stays Copy and no bars are drawn.
+// Clackworks' adapter to the daily shell: the scripts to load after Core, and the handshake with the game's own
+// page script (public/game/ui.js). The game draws its own result screen: bars of the real marks of the day's players
+// at the level just played, one caption under them, and the key beside Levels. The adapter hands it what Reddit gives
+// (login state, stats, comments, the caption's words) and passes each finish's stats back, per level (the variant).
+// With no stats (the server could not be reached) the game draws no numbers and the key stays Copy.
 import type { Stats } from '../../shared/api';
 import type { CommentOutcome, CoreApi, Finish, Shell } from '../shell/types';
 
 /** Loaded in this order after /core/core.js. */
 export const GAME_SCRIPTS = ['/game/sounds.js', '/game/logic.js', '/game/art.js', '/game/ui.js'];
 
-/** What the result screen draws: the head count per mark and one caption. */
-export type Crowd = { players: number; counts: Record<1 | 2 | 3, number>; line: string };
-type Key = { label: string; disabled: boolean; tap(): void };
-type GameUi = {
-  setStats(crowd: Crowd): void;
-  setShare(key: Key | null): void;
-  restored(): { share: string } | null;
-  ready: Promise<unknown>;
+/** What ui.js reads from window.ClackHost, and what it offers back as window.ClackUI. */
+export type ClackHost = {
+  loggedIn: boolean;
+  /** True once the player has shared today as a comment (one comment a day, whichever level). */
+  commented: boolean;
+  fetchStats(variant: string): Promise<Stats | null>;
+  share(text: string): Promise<CommentOutcome>;
+  login(): void;
+  caption(stats: Stats, narrow: boolean): string;
 };
+export type ClackUI = { stats(variant: string, stats: Stats | null): void };
+
+declare global {
+  interface Window {
+    ClackHost?: ClackHost;
+    ClackUI?: ClackUI;
+  }
+}
 
 /** Fewer players than this and a head count would only show how few there are. */
 export const FIRST_PLAYERS = 3;
@@ -38,63 +47,15 @@ export function statsLine(stats: Stats, loggedIn: boolean, narrow = false): stri
   return `${head}\n${parts.join(' · ')}`;
 }
 
-export function crowdOf(stats: Stats, loggedIn: boolean, narrow = false): Crowd {
-  return { players: stats.players, counts: stats.markCounts, line: statsLine(stats, loggedIn, narrow) };
-}
-
-const SHARE_LABEL = 'Share as a comment';
-const LOGIN_LABEL = 'Log in';
-
 export function mountGame(shell: Shell, _core: CoreApi): void {
-  const frame = document.getElementById('frame');
-  const ui = (window as unknown as { ClackUI?: GameUi }).ClackUI;
-  if (!frame || !ui) return;
   const loggedIn = shell.username !== null;
-  const narrow = () => frame.dataset.w === '320';
-
-  let hasStats = false;
-  let share: string | null = null;
-  let shared = !!shell.init?.commented;
-  let busy = false;
-  let retry = false;
-
-  const key = (): Key => {
-    if (!loggedIn) return { label: LOGIN_LABEL, disabled: false, tap: () => shell.promptLogin() };
-    const label = busy ? 'Sharing' : shared ? 'Shared' : retry ? 'Try again' : SHARE_LABEL;
-    return { label, disabled: busy || shared, tap: () => void send() };
+  window.ClackHost = {
+    loggedIn,
+    commented: shell.init?.commented ?? false,
+    fetchStats: (variant) => shell.fetchStats(variant),
+    share: (text) => shell.shareAsComment(text),
+    login: () => shell.promptLogin(),
+    caption: (stats, narrow) => statsLine(stats, loggedIn, narrow),
   };
-  const render = () => ui.setShare(hasStats && (share || !loggedIn) ? key() : null);
-
-  async function send(): Promise<void> {
-    if (!share || shared || busy) return;
-    busy = true;
-    render();
-    const outcome: CommentOutcome = await shell.shareAsComment(share);
-    busy = false;
-    retry = false;
-    if (outcome === 'ok' || outcome === 'already') shared = true;
-    else if (outcome === 'login') shell.promptLogin();
-    else if (outcome === 'error') retry = true;
-    render();
-  }
-
-  const setStats = (s: Stats) => {
-    hasStats = true;
-    ui.setStats(crowdOf(s, loggedIn, narrow()));
-    render();
-  };
-
-  // A finished day reopens on its result; the server's numbers for it come with /api/init.
-  void ui.ready.then(() => {
-    const back = ui.restored();
-    if (back) {
-      share = back.share;
-      if (shell.init?.stats) setStats(shell.init.stats);
-    }
-  });
-
-  shell.onFinish((f: Finish) => {
-    if (f.share) share = f.share;
-    if (f.stats) setStats(f.stats);
-  });
+  shell.onFinish((f: Finish) => window.ClackUI?.stats(f.variant, f.stats));
 }

@@ -20,7 +20,12 @@
     <button type="button" class="knob" id="sound" aria-label="Sound is on"></button>
   </header>
   <p class="goal" id="goal" data-goal><span>Send each marble</span> <span>to its own cup.</span></p>
-  <section class="machine" id="machine" data-board></section>
+  <section class="pick" id="pick" hidden>
+    <p class="picksay" id="picksay"></p>
+    <p class="pickcap" id="pickcap"></p>
+    <div class="levels" id="levels"></div>
+  </section>
+  <section class="machine" id="machine" data-board hidden></section>
   <section class="box" id="result" hidden>
     <div class="band" id="band"><i class="star" aria-hidden="true"></i><h2 class="headline" id="headline"></h2><i class="star" aria-hidden="true"></i></div>
     <div class="score">

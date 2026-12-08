@@ -6,16 +6,14 @@ var ClackArt = (function () {
   // Eight colors: three woods, the wall, the ink and two paints, and the paper of the labels.
   var C = { wall: '#F5ECD8', birch: '#EBD3A4', shade: '#C7A369', walnut: '#8A5A33', ink: '#43260F', coral: '#C9452E', teal: '#17706E', paper: '#FFF9EC' };
   var TILT = 20;                       // how far a flipper leans, in degrees
-  var SLOPE = Math.tan(TILT * Math.PI / 180), SIN = Math.sin(TILT * Math.PI / 180), COS = Math.cos(TILT * Math.PI / 180);
+  var SLOPE = Math.tan(TILT * Math.PI / 180);
 
   // Where everything in the machine sits, in pixels of the machine's own box (the board element).
   // W is the frame's width. The practice machine keeps clear of the tutorial's sentence above it.
-  // o.h and o.rail make a shorter machine with no rail row, for the picture on the shared screen.
-  function layout(W, puzzle, o) {
-    o = o || {};
+  function layout(W, puzzle) {
     var wide = W > 340, rows = puzzle.rows, cupCount = rows + 1, practice = !!puzzle.practice;
-    var bw = W - 20, bh = o.h || (wide ? 342 : 318), top = practice ? bh - 256 : 0;
-    var cupH = wide ? 70 : 68, rail = o.rail || (wide ? 44 : 42);
+    var bw = W - 20, bh = wide ? 342 : 318, top = practice ? bh - 256 : 0;
+    var cupH = wide ? 70 : 68, rail = wide ? 44 : 42;
     var V = Math.min(72, Math.floor((bh - top - rail - cupH) / rows));
     var S = Math.min(rows >= 4 ? 70 : 84, Math.floor((bw - 8) / cupCount));
     var R = rows >= 4 ? 16 : 18, th = rows >= 4 ? 10 : 12, len = Math.min(62, Math.round(S * 0.8));
@@ -40,18 +38,17 @@ var ClackArt = (function () {
       plate: { x: cx + R + 10, y: top + Math.max(2, railY - 17 - top), w: bw - 2 - (cx + R + 10), h: 34 } };
   }
 
-  // How fast a drop is shown. A full drop on four rows is brisk, so that it stays under four seconds. The practice
-  // machine, and a day that sends one marble a tap, run a third slower so that each flip can be followed.
-  function pace(puzzle, single) { return puzzle.practice || single ? 1.35 : puzzle.rows >= 4 ? 0.8 : 1; }
+  // How fast a drop is shown. A marble goes down on its own, so each flip can be followed; the practice machine, which
+  // is watched by a newcomer, runs a third slower.
+  function pace(puzzle) { return puzzle.practice ? 1.35 : 1; }
 
-  // One run of marbles as a list of moves in time. run is a judged drop from the rules, from and to
-  // say which marbles go (to is one past the last), and o.gap and o.pace set the show: sequential at
-  // an even pace for a drop, close together and quick for the clatter at the end.
+  // One run of marbles as a list of moves in time. run holds the judged drop (arrays indexed by the marble), from and to
+  // say which marbles go (to is one past the last), and o.gap and o.pace set the show: sequential at an even pace.
   //   marbles[n] = { b, t0, t1, cup, ok, keys: [{ t, x, y, fall }] }   fall: this leg speeds up as it goes
   //   events     = [{ t, type: 'tip', p, lean } | { t, type: 'cup', b, cup, ok }], in order of time
   function timeline(lay, run, from, to, o) {
     o = o || {};
-    var pace = o.pace || 1, gap = o.gap == null ? 130 : o.gap, lap = o.lap || 0, marbles = [], events = [], t = o.start || 0, b, r;
+    var pace = o.pace || 1, gap = o.gap == null ? 130 : o.gap, marbles = [], events = [], t = o.start || 0, b, r;
     for (b = from; b < to; b++) {
       var keys = [{ t: t, x: lay.slots[0].x, y: lay.slots[0].y, fall: false }], t0 = t, at = t + 150 * pace, f, way, next;
       keys.push({ t: at, x: lay.flippers[run.stops[b][0]].rest.x, y: lay.flippers[run.stops[b][0]].rest.y, fall: true });
@@ -66,7 +63,7 @@ var ClackArt = (function () {
       }
       events.push({ t: at, type: 'cup', b: b, cup: run.cups[b], ok: run.ok[b] });
       marbles.push({ b: b, t0: t0, t1: at, cup: run.cups[b], ok: run.ok[b], keys: keys });
-      t = lap ? t0 + lap * pace : at + gap * pace;
+      t = at + gap * pace;
     }
     events.sort(function (p, q) { return p.t - q.t; });
     return { ms: marbles.length ? Math.max.apply(null, marbles.map(function (m) { return m.t1; })) : 0, marbles: marbles, events: events };
@@ -116,15 +113,12 @@ var ClackArt = (function () {
 
   // What never moves in the machine: the rail and its gate, a wedge under each flipper, the grooves
   // a marble follows from one flipper to the next, and the cups. A spare cup has a pale dot for a tag.
-  function machine(lay, puzzle, o) {
-    o = o || {};
+  function machine(lay, puzzle) {
     var s = '', R = lay.R, g = lay.slots[0], yG = g.y + R + 2.5, xL = 5, yL = yG - 1.5 * (lay.cx - R - 2 - xL) / (2 * R + 1);
-    if (!o.bare) {
-      s += '<path d="M' + xL + ' ' + n1(yL + 2) + 'L' + n1(lay.cx - R - 2) + ' ' + n1(yG + 2) + '" stroke="' + INK + '0.22)" stroke-width="5" stroke-linecap="round"/>' +
+    s += '<path d="M' + xL + ' ' + n1(yL + 2) + 'L' + n1(lay.cx - R - 2) + ' ' + n1(yG + 2) + '" stroke="' + INK + '0.22)" stroke-width="5" stroke-linecap="round"/>' +
         '<path d="M' + xL + ' ' + n1(yL) + 'L' + n1(lay.cx - R - 2) + ' ' + n1(yG) + '" stroke="' + C.walnut + '" stroke-width="5" stroke-linecap="round"/>' +
         '<path d="M' + n1(lay.cx - R + 2) + ' ' + n1(yG) + 'H' + n1(lay.cx + R - 2) + '" stroke="' + C.shade + '" stroke-width="5" stroke-linecap="round"/>' +
         '<circle cx="' + n1(lay.cx + R + 4) + '" cy="' + n1(yG - 5) + '" r="4.5" fill="' + C.walnut + '"/>';
-    }
     lay.flippers.forEach(function (f) {
       [-1, 1].forEach(function (way) {
         var last = f.r + 1 >= lay.rows, to = last ? lay.cups[f.i + (way > 0 ? 1 : 0)] : lay.flippers[(f.r + 1) * (f.r + 2) / 2 + f.i + (way > 0 ? 1 : 0)];
@@ -213,54 +207,9 @@ var ClackArt = (function () {
       '<path d="M' + n1(f.x - way * 6) + ' ' + n1(f.y - r - 9) + 'Q' + n1(f.x + way * (r - 2)) + ' ' + n1(f.y - r - 12) + ' ' + n1(ax + way * 6) + ' ' + n1(ay + 8) + '" fill="none" stroke="' + C.ink + '" stroke-width="3" stroke-linecap="round"/>' +
       '<path d="M' + n1(ax + way * 6) + ' ' + n1(ay + 14) + 'l' + (-way * 8) + ' -5l' + (way * 9) + ' -5z" fill="' + C.ink + '" stroke="' + C.ink + '" stroke-width="2" stroke-linejoin="round"/>';
   }
-  // The shared screen: a solid ring round the flipper that fooled most.
-  function callout(lay, f) {
-    var r = Math.round(lay.S * 0.47);
-    return '<circle cx="' + n1(f.x) + '" cy="' + n1(f.y - 2) + '" r="' + r + '" fill="none" stroke="' + INK + '0.3)" stroke-width="5" transform="translate(0 2)"/>' +
-      '<circle cx="' + n1(f.x) + '" cy="' + n1(f.y - 2) + '" r="' + r + '" fill="none" stroke="' + C.paper + '" stroke-width="5"/>';
-  }
-
-  // The shared screen: a short line from the player's tag to the knob of the flipper it names, and a dot on that knob,
-  // so that a tag resting between two flippers is never read as the wrong one's.
-  function leader(f, at) {
-    var d = 'M' + n1(f.x) + ' ' + n1(f.y) + 'L' + n1(at.x + at.w / 2) + ' ' + n1(at.y + at.h / 2), dot = 'cx="' + n1(f.x) + '" cy="' + n1(f.y) + '"';
-    return '<path d="' + d + '" fill="none" stroke="' + C.paper + '" stroke-width="6.4" stroke-linecap="round"/>' +
-      '<path d="' + d + '" fill="none" stroke="' + C.teal + '" stroke-width="3.4" stroke-linecap="round"/>' +
-      '<circle ' + dot + ' r="6.6" fill="' + C.paper + '"/><circle ' + dot + ' r="4.6" fill="' + C.teal + '"/>';
-  }
-
-  // Where a small label rests beside a flipper on the shared screen. It tries twelve places round the flipper,
-  // r out from it, and takes the one that covers least: planks as they lean, cups, tags and labels already down.
-  var ROUND = [-60, -120, -90, -30, -150, 0, 180, 30, 150, 60, 120, 90];
-  function covered(lay, leans, box, taken) {
-    var n = 0, pad = lay.th / 2 + 2;
-    function near(x, y, m) { return x > box.x - m && x < box.x + box.w + m && y > box.y - m && y < box.y + box.h + m; }
-    lay.flippers.forEach(function (q, p) {
-      var way = leans[p] ? 1 : -1, t;
-      for (t = -8; t <= 8; t++) if (near(q.x + t / 8 * lay.len / 2 * COS, q.y + way * t / 8 * lay.len / 2 * SIN, pad)) n++;
-    });
-    lay.cups.forEach(function (c) {
-      if (near(c.x, c.y, c.r)) n += 8;
-      if (near(c.tag.x + c.tag.w / 2, c.tag.y + c.tag.h / 2, c.tag.w / 2)) n += 8;
-    });
-    taken.forEach(function (t) { if (box.x < t.x + t.w + 2 && t.x < box.x + box.w + 2 && box.y < t.y + t.h + 2 && t.y < box.y + box.h + 2) n += 60; });
-    return n;
-  }
-  function spot(lay, leans, f, rx, ry, w, h, taken) {
-    var best = null;
-    ROUND.forEach(function (deg) {
-      var a = deg * Math.PI / 180;
-      var x = Math.round(Math.min(lay.bw - w - 2, Math.max(2, f.x + rx * Math.cos(a) - w / 2)));
-      var y = Math.round(Math.min(lay.bh - h, Math.max(0, f.y - 2 + ry * Math.sin(a) - h / 2)));
-      var cost = covered(lay, leans, { x: x, y: y, w: w, h: h }, taken || []);
-      if (!best || cost < best.cost) best = { x: x, y: y, w: w, h: h, cost: cost };
-    });
-    return best;
-  }
-
-  return { C: C, TILT: TILT, layout: layout, spot: spot, pace: pace, timeline: timeline, marbleAt: marbleAt, roadOf: roadOf, svg: svg,
+  return { C: C, TILT: TILT, layout: layout, pace: pace, timeline: timeline, marbleAt: marbleAt, roadOf: roadOf, svg: svg,
     board: board, machine: machine, marble: marble, plank: plank, pin: pin, tick: tick, cross: cross, speaker: speaker,
-    hand: hand, pip: pip, star: star, road: road, hint: hint, callout: callout, leader: leader };
+    hand: hand, pip: pip, star: star, road: road, hint: hint };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = ClackArt;

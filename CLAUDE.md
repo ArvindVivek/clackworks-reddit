@@ -17,7 +17,8 @@ Devvit Web 0.15.6 app `clackworks-daily`. The prototype game runs inside the dai
 
 - The repo is `"type": "module"`, so `require()` of `public/game/*.js` loses `module.exports`; the game test runs them with `vm`.
 - The result screen shows the real numbers: bars of real mark counts, a two-line caption and the Share key (`src/client/game/game.ts` talks to `window.ClackUI` in `public/game/ui.js`). The prototype's sample players and shared screen are gone from the page; `L.crowd`, `L.bars`, `L.shared` and the ring/leader pieces in `art.js` are unused but still tested.
-- A finished day is kept in the record as `cw-done` ({day, score}) so a reload reopens the result; `ui.js` rebuilds only what the result needs.
+- Today's moves are kept in the record as `today:clackworks` ({day, acts}) after every move (`keepMove`, `keptGame`, `reopen` in `ui.js`); a reload replays them: a finished day opens on its result, a part-played one resumes. Only today's day is kept, never a replay of another.
+- The e2e overflow check waits for finite animations to end: a tapped plank pops to 1.03 scale for ~100 ms and sits up to 3 px outside its footer (the old `main: Next day` flake, measured with a probe).
 - `ui.js` already had a `restore(an)` (animations): the reload function is `reopen`. A same-name function silently overrode it once.
 - Day 1 sends one marble per tap; the e2e plays day 3 (mocked init, or a fixed clock offline).
 - Each game has its own e2e port with `reuseExistingServer: false`; stop any leftover `serve.mjs` before running e2e.

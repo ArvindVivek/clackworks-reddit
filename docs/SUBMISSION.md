@@ -50,7 +50,7 @@ No, N/A.
 - App page: https://developers.reddit.com/apps/clackworks-daily (version 0.0.5)
 - Test subreddit: https://www.reddit.com/r/clackworks_daily_dev
 - Test post (day 1): https://www.reddit.com/r/clackworks_daily_dev/comments/1yfqdgb
-- Source: https://github.com/ArvindVivek/clackworks-reddit (private)
+- Source: https://github.com/ArvindVivek/clackworks-reddit (public)
 
 **Video demo link:** your YouTube link for `docs/media/demo.mp4` (title and description in `docs/media/YOUTUBE.md`).
 

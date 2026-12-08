@@ -1,6 +1,6 @@
 # Clackworks (Reddit Game of the Day 2026)
 
-Devvit Web 0.15.6 app `clackworks-daily`. The prototype game runs inside the daily shell; read `docs/DAILY-SHELL.md` first.
+Devvit Web 0.15.6 app `clackworks-daily`. The game runs inside the daily shell; read `docs/DAILY-SHELL.md` first, and `docs/CLACKWORKS-NOTES.md` for the rules.
 
 ## Gate
 
@@ -10,21 +10,26 @@ Devvit Web 0.15.6 app `clackworks-daily`. The prototype game runs inside the dai
 
 - Never `devvit publish`. Install only on the private test subreddit. Never touch any public subreddit or the ukiyo ones.
 - Run devvit through `npm --prefix <abs repo> run upload` / `run install-sub -- <sub>`; check `devvit.json` name first.
-- `public/game/*` is the prototype: change it only for the shell contract (the `share` field in the done report).
+- Never `pkill` by name: stop only the process you started, by its own PID. Another game's agent shares this machine.
 - Technical errors go to the console; with /api down the game plays from local state.
+
+## The game in one paragraph
+
+Marbles drop one at a time; before each drop any loose flipper may be tipped; a marble that lands in the wrong cup goes back and the flippers stay as set; score = flips (par is exact, found by search); three levels by marbles (3, 4, 5), each its own machine, result, record and `variant` ("3", "4", "5") to /api/done; Practice is an earlier day only. Rules: `public/game/logic.js`. Page: `public/game/ui.js` (levels screen, play, result). Shell seam: `src/client/game/game.ts` (`window.ClackHost` in, `window.ClackUI.stats(variant, stats)` out).
 
 ## Gotchas (with causes)
 
 - The repo is `"type": "module"`, so `require()` of `public/game/*.js` loses `module.exports`; the game test runs them with `vm`.
-- The result screen shows the real numbers: bars of real mark counts, a two-line caption and the Share key (`src/client/game/game.ts` talks to `window.ClackUI` in `public/game/ui.js`). The prototype's sample players and shared screen are gone from the page; `L.crowd`, `L.bars`, `L.shared` and the ring/leader pieces in `art.js` are unused but still tested.
-- Today's moves are kept in the record as `today:clackworks` ({day, acts}) after every move (`keepMove`, `keptGame`, `reopen` in `ui.js`); a reload replays them: a finished day opens on its result, a part-played one resumes. Only today's day is kept, never a replay of another.
-- The e2e overflow check waits for finite animations to end: a tapped plank pops to 1.03 scale for ~100 ms and sits up to 3 px outside its footer (the old `main: Next day` flake, measured with a probe).
-- Next day is gone: the end screen offers `Practice` (an earlier day, round again, labeled "#N · Practice", "Practice" at 320) and never a later day, which would spoil tomorrow's post; on the first day it reads a dull `Tomorrow`. Practice days are not reported (the bridge only reports today's day) and not kept.
-- The page's self-test (`#demo=selftest` on a later day) fails its first step inside the shell because `body.booting` hides the frame; to run it, inject `body.booting #frame{visibility:visible !important}` (it passes with the clock on day 5).
-- `ui.js` already had a `restore(an)` (animations): the reload function is `reopen`. A same-name function silently overrode it once.
-- Day 1 sends one marble per tap; the e2e plays day 3 (mocked init, or a fixed clock offline).
-- Each game has its own e2e port with `reuseExistingServer: false`; stop any leftover `serve.mjs` before running e2e.
+- The result shows only real numbers: bars of the real marks at this level (`Par`, `Near`, `Over`), a two-line caption and the key. The prototype's sample players are gone.
+- Today's moves are kept per level as `today:clackworks:<marbles>` = `{ day, a: "d,3,d,..." }` (d = drop, a number = flipper) plus `last:clackworks`, after every move (`keepMove`, `loadToday`, `replay` in `ui.js`). A reload replays them: the level touched last opens (result if finished, mid-play if not); the other levels are in the picker. Only today's day is kept, never a practice day.
+- Next day is gone. The result's main key is `Levels`; the picker's is `Practice` / `Today`. Practice shows an earlier day (`S.pday`), never a later one, and is never reported (the bridge only reports today's day). On the first day Practice is hidden.
+- The win show does not replay marbles. The old replay (`lap`) ran marbles 93 ms apart, less than the 140 ms a flipper takes to turn, so the top flipper fluttered. A test pins that no flipper turns faster than it can and none moves after the last landing.
+- The e2e overflow check waits for finite animations to end: a tapped plank pops to 1.03 scale for ~100 ms and sits up to 3 px outside its footer.
+- A result ignores taps for 320 ms (`S.lock`) so the tap that skipped the show cannot press what appears under it; tests wait 450 ms.
+- `ui.js` calls `host()` lazily: at boot `window.ClackHost` does not exist yet (the shell mounts after the scripts run), and the shell's replayed finishes arrive later through `ClackUI.stats`.
+- Do not name a CSS class `.pips` for the picker: the result already has one (the level cards use `.lvpips`).
+- Each game has its own e2e port with `reuseExistingServer: false`; a busy port fails loudly.
 - The first `devvit upload` of a new app needs the owner to create it in a browser.
-- Lost score is 7 (`FAIL_SCORE`), so `maxScore` is 7 in `src/shared/game.ts`.
+- `maxScore` is 40 in `src/shared/game.ts`: the reported score is `min(flips, 40)`.
 - Core reads `location.hash` once: the bridge uses `history.replaceState`, never `location.hash =`.
-- localStorage is wiped on each app version, so the record lives in Redis (`POST /api/store`).
+- localStorage is wiped on each app version, so the record lives in Redis (`POST /api/store`, capped at 16 KB).

@@ -6,35 +6,35 @@ Clackworks
 
 ## Elevator pitch (200 chars max)
 
-A daily wooden marble machine on Reddit. Tip the loose flippers so every numbered marble lands in its own cup within six drops, then see how you did against everyone who played today.
+A daily wooden marble puzzle on Reddit. Drop numbered marbles one at a time, tipping loose flippers so each lands in its own cup. Fewest flips wins. Three levels, same board for everyone.
 
 ## About the project
 
 ### Inspiration
 
-A daily puzzle should take two minutes and feel like a toy: a wooden board, a few marbles, a flipper clacking over. Reddit is where people compare daily results, so the post itself is the game.
+A daily puzzle should take two minutes and feel like a toy: a wooden board, a few marbles, a flipper clacking over. Reddit is where people compare results, so the post is the game.
 
 ### What it does
 
-Numbered marbles drop down a pegboard. Each meets one flipper per row, rolls the way it leans and tips it behind itself. Some flippers are bolted; the loose ones are yours to set. Send every marble to the cup with its own number in six drops or fewer.
+Numbered marbles wait on a rail. You drop them one at a time. Each rolls the way every flipper in its path leans, and tips them behind it. Between drops you may tip any loose flipper. A marble in the wrong cup goes back and the planks stay as set. Get every marble into its own cup with the fewest flips. Par is exact.
 
-One board a day, the same for everyone. A short tutorial plays first and the help button replays it. At the end you see your mark (one to three pips), real counts of how many players finished clean, home or out, the share of players you beat, and your streak. Reload and the finished day reopens on its result. "Share as a comment" posts a spoiler-free line. Logged-out players can play and are asked to log in to keep a streak.
+Pick Easy (3 marbles), Medium (4, marked to start with) or Hard (5). Each level is its own board each day, the same for everyone, with its own result and real counts of players at par, near and over, the share you beat, and your streak. Reload and every level returns as you left it, even half way. "Share as a comment" posts a spoiler-free line. Practice replays earlier days only.
 
 ### How we built it
 
-Plain JavaScript, HTML, CSS and SVG, sized for an inline post at 390 and 320 pixels wide. The rules run in Node too, and tests check them against a second, separate version. A small Devvit Web server (TypeScript, Hono, Redis) keeps each player's record and counts finishes per day and mark. A client bridge loads the day and record, saves progress, and reports the result. If the server is unreachable, the game plays from local state.
+Plain JavaScript, HTML, CSS and SVG. Every daily board is checked by listing every way the day can go: it can be finished, no play runs into a dead end, and par is exact, found by a second, separate solver in the tests (90 boards). A small Devvit Web server (TypeScript, Hono, Redis) keeps each player's record and counts finishes per level and mark.
 
 ### Challenges
 
-A daily board that no single habit can beat, such as tipping every loose flipper. We tuned the deal until the best blind habit earns the top mark on only 9 of 30 days, and a test pins that number. Keeping text readable at 320 pixels wide was the other fight.
+Boards that need thought: the first marble must need a flip, par must sit in a range per level, and no good move may strand a later marble. The old end-of-day replay fluttered the top flipper, because marbles ran 93 ms apart and a flipper takes 140 ms to turn. We found it by recording every flipper change; a test pins it.
 
 ### What we learned
 
-Devvit wipes browser storage on every app version, so the record must live on the server. We also show no invented numbers: with fewer than three players, the screen says you are one of the first.
+Devvit wipes browser storage on every app version, so the record must live on the server. And no invented numbers: with fewer than three players, the screen says you are one of the first.
 
 ### What's next
 
-A weekly recap post, and a way to compare which flipper fooled players first.
+A weekly recap post.
 
 ## Built with
 

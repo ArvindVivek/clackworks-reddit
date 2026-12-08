@@ -1,8 +1,8 @@
 # Clackworks for Reddit
 
-A daily wooden marble machine as a Reddit post (Devvit Web 0.15.6, app `clackworks-daily`). Tip the loose flippers so every numbered marble lands in its own cup in six drops or fewer. One machine a day, the same for everyone, with a streak and community stats.
+A daily wooden marble machine as a Reddit post (Devvit Web 0.15.6, app `clackworks-daily`). Drop numbered marbles one at a time, tipping the loose flippers so each lands in its own cup, in as few flips as you can. Three levels (3, 4 or 5 marbles), one machine a day at each, the same for everyone, with a streak and community stats.
 
-- The game: `public/game/` (the prototype, unchanged but for the share line and one CSS height), design notes in `docs/CLACKWORKS-NOTES.md`.
+- The game: `public/game/` (rules in `logic.js`, page in `ui.js`), design notes in `docs/CLACKWORKS-NOTES.md`.
 - The daily shell (server, bridge, stats, comments): `docs/DAILY-SHELL.md`.
 - Hackathon submission copy: `docs/SUBMISSION.md`.
 

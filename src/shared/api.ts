@@ -33,7 +33,7 @@ export type InitResponse = {
   /** {} when logged out or new. */
   record: PlayerRecord;
   stats: Stats | null;
-  /** True once the viewer has shared this day as a comment (or is doing so right now). */
+  /** True once the player has shared today's result as a comment; false logged out. */
   commented: boolean;
 };
 

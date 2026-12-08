@@ -17,11 +17,20 @@ The prototype runs unchanged. The shell feeds it a day through the page address,
 | Hook | What the shell does |
 |---|---|
 | `Core.store.get(k, fallback)` | Answers from the merged record first. |
-| `Core.store.set(k, v)` | Saves locally as before, then (logged in, not a demo address) sends the whole record with `POST /api/store`, debounced 800 ms and flushed when the page is hidden. |
+| `Core.store.set(k, v)` | Saves locally as before, then (logged in, not a demo address) sends the whole record with `POST /api/store`, debounced 800 ms and flushed when the page is hidden or unloads. |
 | `Core.report('day', { day })` | The first day reported is today's puzzle. A later, different day (Next day, a replay) is not today. |
-| `Core.report('done', { score, mark, variant?, share })` | For today's puzzle only: `POST /api/done { day, score, mark, variant? }`, then calls every `onFinish` callback with `{ result, variant, stats, share }`. `share` is the game's own share line (Birdsong: `L.shareLine`). `variant` is optional (a game with several modes a day, like Stud Swap's "3"/"4"/"5"); missing means `""`. Logged out, the result is also kept under `gotd-shell-pending` and sent after the player logs in. |
+| `Core.report('done', { score, mark, variant?, share })` | For today's puzzle only: keeps the finish in the record under `shell:finished` (`{ day, finishes: { [variant]: { score, mark, share } } }`) and saves at once, `POST /api/done { day, score, mark, variant? }`, then calls every `onFinish` callback with `{ result, variant, stats, share, restored: false }`. `share` is the game's own share line (Birdsong: `L.shareLine`). `variant` is optional (a game with several modes a day, like Stud Swap's "3"/"4"/"5"); missing means `""`. Logged out, the result is also kept under `gotd-shell-pending` and sent after the player logs in. |
 
 Demo addresses (`#demo=...`) are never reported or saved.
+
+## Reopening a post (judges reopen posts)
+
+A player who reopens a finished day must land on that day's end screen with the stats line and Share, never replay it; a day part played must come back as it was. Two halves:
+
+- **The shell (inherited by every port).** After the game is ready, each finish kept under `shell:finished` for today is sent to `onFinish` again with `restored: true` and fresh stats (`init.stats` for `""`, otherwise `GET /api/stats`). Nothing is posted to `/api/done` again. `init.commented` lets the adapter show "Already shared today". The record is the server's copy merged under this browser's, so this works on another device too.
+- **The game (one small change per prototype).** The shell cannot rebuild a board it never sees. Prototypes keep the day only in memory (Birdsong's `state` in `ui.js`, and `startDay` always called `L.newGame`), which was the cause of replays on reload. Each game keeps today's state with `Core.store.set('today:<slug>', { day, ...state })` after every move, and when it starts today's day with a matching entry, rebuilds from it: a finished day goes straight to its end screen without reporting again; an unfinished one resumes. Never keep a replay of another day under that key. Birdsong: `keepToday` and `keptGame` in `public/game/ui.js`.
+
+Pinned by the two "reopening" cases in `tests/e2e/day.spec.ts` (each also clears `localStorage` to prove the server copy restores it).
 
 ## The API (`src/shared/api.ts`), frozen
 
@@ -34,8 +43,9 @@ type Stats = {
   streak: number;                               // the viewer's daily streak; 0 logged out
 };
 
-GET  /api/init                       -> { day: number; username: string | null; record: Record<string, unknown>; stats: Stats | null }
+GET  /api/init                       -> { day: number; username: string | null; record: Record<string, unknown>; stats: Stats | null; commented: boolean }
                                         // stats = today's for the default variant "", or null if the viewer has not played it
+                                        // commented = already shared today (false logged out)
 GET  /api/stats?day=N&variant=V      -> { stats: Stats }      // day defaults to the post's day, variant to ""
 POST /api/store   { record }         -> { ok: true }          // flat JSON object, at most 16 KB; login needed
 POST /api/done    { day, score, mark: 1|2|3, variant?: string } -> { stats: Stats }
@@ -61,7 +71,8 @@ type Shell = {
   day: number;                                    // today's puzzle number for this post
   username: string | null;
   init: InitResponse | null;                      // null when offline
-  onFinish(cb: (f: { result: DayResult; variant: string; stats: Stats | null; share: string | null }) => void): void;
+  onFinish(cb: (f: { result: DayResult; variant: string; stats: Stats | null; share: string | null; restored: boolean }) => void): void;
+                                                  // restored: a finish from before this page opened (a reopened post)
   fetchStats(variant?: string, day?: number): Promise<Stats | null>;   // GET /api/stats; null offline
   shareAsComment(text: string): Promise<'ok' | 'login' | 'already' | 'error'>;
   promptLogin(): void;                            // saves, then opens Reddit's login
@@ -80,7 +91,7 @@ With no stats (offline) it draws nothing and the prototype's own end screen stan
 
 | File | What it holds |
 |---|---|
-| `public/game/*` | The prototype's scripts and sheet, copied unchanged except one line (below). |
+| `public/game/*` | The prototype's scripts and sheet, copied unchanged except the share line in the done report and keeping today's state (below). |
 | `public/assets/...` | The art, sounds and fonts the game reads, at the same paths relative to the page as in the prototype kit. |
 | `src/client/index.html` | The prototype's markup. Links `/core/core.css`, the face and the game's sheet from the site root, adds `class="booting"` on `body`, the `#boot` spinner, and the one module script `./shell/bridge.ts`. No inline scripts or styles. |
 | `src/client/game/game.ts`, `game.css` | `GAME_SCRIPTS`, `mountGame`: where the stats line, the Share button and the login note go in this game's end screen, in its look. |
@@ -98,11 +109,11 @@ Everything else (`src/client/shell/*`, `src/server/*`, `src/shared/api.ts`, `src
 1. Copy this repo without `.git`, `node_modules`, `dist`, `test-results`. Run `npm install` (Node 24).
 2. Name it: `package.json` name, `devvit.json` name and menu label/description, `src/shared/game.ts` (all fields), and the e2e port in `playwright.config.ts` and `tests/e2e/serve.mjs`.
 3. Delete `public/game/*` and the game's assets, then copy the prototype's game files into `public/game/` and the assets it reads into `public/assets/` at matching relative paths (`../assets/x` from the game's folder resolves to `/assets/x`). Copy `core.js` and `core.css` into `public/core/` if the kit's copy changed.
-4. Add the share line to the game's done report, the one change to the game: `Core.report('done', { score, mark, share: <the game's share text> })`, plus `variant` if the game has several modes a day. Birdsong's is `public/game/ui.js`, the `state.reported` line.
+4. The two changes to the game. (a) Add the share line to its done report: `Core.report('done', { score, mark, share: <the game's share text> })`, plus `variant` if the game has several modes a day (Birdsong: `public/game/ui.js`, the `state.reported` line). (b) Keep today's state under `today:<slug>` after every move and rebuild from it on load (see "Reopening a post"; Birdsong: `keepToday`, `keptGame`, and the top of `startDay`).
 5. Replace `src/client/index.html` with the prototype's markup: change `../core/core.css` and the face to root paths, drop the prototype's `<script>` tags (the bridge loads them), keep `body class="booting"`, `#boot` and `<script type="module" src="./shell/bridge.ts">`.
 6. Write `src/client/game/game.ts`: `GAME_SCRIPTS` in the prototype's script order, and `mountGame`, which lays the stats line, the Share button and the login note over the game's end screen. Look at the end screen at 390 and 320 first and use slots the game already has; keep to its palette and face.
 7. Move the prototype's `test.js` to `tests/game/<game>.test.cjs`, point its paths at `public/game`, `src/client/index.html` and `docs/`, and load any script it `require`s with `vm` (the repo is `"type": "module"`). Fix anchors in lockstep; never weaken one. Update `test:game` in `package.json`.
-8. Rewrite `playDay` in `tests/e2e/day.spec.ts` for the game, and the expected share text.
+8. Rewrite `playDay` in `tests/e2e/day.spec.ts` for the game, the expected share text, and the part-played moves in the second "reopening" case.
 9. `npm run gate` (game test, Vitest, types, lint, build, Playwright at 390x512 and 320 wide). Look at the screenshots in `test-results/shots/`.
 10. Deploy with the recipe below.
 

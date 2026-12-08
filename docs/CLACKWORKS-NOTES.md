@@ -49,8 +49,8 @@ The wooden dice pack came with no license file of its own. Its page gives it as 
 ## Word counts
 
 - First screen and play: 12 words outside the board. The name (1), the day (1), the goal line (7), "Drop, 6 left" (3). While a marble lands the word Home floats for a moment, which makes 13.
-- Result: 19 at most. The name and day (2), the headline (3 at most), "Home on drop" (3), the drop number (1), "of 6" (2), "203 sample players, by drop" (5), Copy (1), See everyone (2).
-- Shared screen: 17. The name and day (2), "144 of 203 sample players slipped here first." (8), "Which flipper fooled you first?" (5), Next day (2).
+- Result: 19 at most. The name and day (2), the headline (3 at most), "Home on drop" (3), the drop number (1), "of 6" (2), Copy (1), Next day (2). In the Reddit app the bars are labeled Clean, Home and Out, with the real counts, and a two-line caption of 8 words or fewer replaces the sample line.
+- Shared screen: left out of the Reddit app (it showed only sample players).
 - Tutorial: 7, 7 and 8 words in the steps, 7 on the last card.
 - A refusal is two words on the plate inside the board: Bolted down, Already tried, Tip a flipper, Marbles first, Tap Drop, Wrong cup.
 
@@ -60,11 +60,10 @@ The wooden dice pack came with no license file of its own. Its page gives it as 
 
 ## What the prototype fakes
 
-- The players. Each day has 160 to 240 sample players, made from the day's number. Each one plays the day through the same rules as the page, so the bars and the flipper that fooled most are real results of invented play. Both screens that show them say "sample players".
+- The players (the prototype only; the Reddit app shows real counts instead). Each day has 160 to 240 sample players, made from the day's number. Each one plays the day through the same rules as the page, so the bars and the flipper that fooled most are real results of invented play. Both screens that show them say "sample players".
 - The record. Whether the tutorial has been seen and whether the sound is off are kept by the shared script in the browser, standing in for the player's row on the server.
 - The calendar. The day is a number from 1 to 30 taken from the address, and Next day moves on at once.
-- The thread. The question on the shared screen is only shown. Nothing is posted.
-- The count of days played in a row was left out of the prototype. In the Reddit app the server keeps it, and the shared screen shows it in one line with the real number of players and the share of them the player beat (the result screen has no free room for it). A button on that screen posts the share line as a comment.
+- The count of days played in a row was left out of the prototype. In the Reddit app the server keeps it, and the result shows real numbers only: bars of how many players ended clean, home or out, one caption with the head count, the share beaten and the streak, and a key that posts the share line as a comment. The sample players and the shared screen are not shown in the Reddit app.
 
 ## Rules that changed
 
@@ -77,11 +76,11 @@ Kept from the old game: the triangle of flippers, marbles dropped in order, one 
 - A setting already dropped is refused and costs nothing. The button goes dull and says Already tried, or Tip a flipper straight after a miss.
 - On day one a single marble drops for each tap, so each flip is seen. From day two a drop sends them all. A marble sent alone, and every marble of the practice machine, rolls a third slower than a full drop.
 - While marbles roll, a tap anywhere on the board ends the drop where it would have ended. That tap does nothing else, so a tap meant to hurry the marbles never tips a flipper.
-- The way back from the shared screen and the count of days in a row are gone. Stand-in players have no names.
+- The way back from the shared screen is gone. Stand-in players have no names.
 - The result carries a mark: three pips for home in one or two drops, two for home in three to six, one for out of drops.
 - The deal. The old deal let one habit, tipping every loose flipper before the first drop, earn the top mark on 17 days of 30. Fewer flippers now start on the wrong lean (one or two on Monday and Tuesday, up to three or four at the weekend), and a deal is turned down when every loose flipper is wrong, or when the only wrong one is the first or the last of them. The best habit I could find that ignores the board now earns three pips on 9 days of 30. The tests hold that figure. So the 30 days are not the old 30 days.
 - The drops left ride on the button: "Drop, 6 left".
 
 ## Checked by
 
-`node test.js` for the rules, the 30 days, the sample players, the widths of every word in its place at both frame widths, the layout of the machine and the palette. The page's self-test (`demo=selftest` in the address) plays a day both ways, the refusals, help, the result, the shared screen and the whole tutorial, and audits every screen on the way.
+`node test.js` for the rules, the 30 days, the sample players (kept in the rules, not shown in the Reddit app), the widths of every word in its place at both frame widths, the layout of the machine and the palette. The page's self-test (`demo=selftest` in the address) plays a day both ways, the refusals, help, the result and the whole tutorial, and audits every screen on the way.

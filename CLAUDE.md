@@ -4,7 +4,7 @@ Devvit Web 0.15.6 app `clackworks-daily`. The prototype game runs inside the dai
 
 ## Gate
 
-`npm run gate` (set `E2E_PORT=4531`): game rules (`tests/game/clackworks.test.cjs`), Vitest, `tsc --build`, ESLint, `vite build`, Playwright (`tests/e2e`, 390x512 and 320 wide, /api mocked). Screenshots land in `test-results/shots/`.
+`npm run gate` (Clackworks e2e port 4334, set in `playwright.config.ts`): game rules (`tests/game/clackworks.test.cjs`), Vitest, `tsc --build`, ESLint, `vite build`, Playwright (`tests/e2e`, 390x512 and 320 wide, /api mocked). Screenshots land in `test-results/shots/`.
 
 ## Rules
 
@@ -16,8 +16,12 @@ Devvit Web 0.15.6 app `clackworks-daily`. The prototype game runs inside the dai
 ## Gotchas (with causes)
 
 - The repo is `"type": "module"`, so `require()` of `public/game/*.js` loses `module.exports`; the game test runs them with `vm`.
-- The result screen has no free pixel (the bars fill it), so the stats line and Share button sit on the shared screen (`src/client/game/game.ts`).
+- The result screen shows the real numbers: bars of real mark counts, a two-line caption and the Share key (`src/client/game/game.ts` talks to `window.ClackUI` in `public/game/ui.js`). The prototype's sample players and shared screen are gone from the page; `L.crowd`, `L.bars`, `L.shared` and the ring/leader pieces in `art.js` are unused but still tested.
+- A finished day is kept in the record as `cw-done` ({day, score}) so a reload reopens the result; `ui.js` rebuilds only what the result needs.
+- `ui.js` already had a `restore(an)` (animations): the reload function is `reopen`. A same-name function silently overrode it once.
 - Day 1 sends one marble per tap; the e2e plays day 3 (mocked init, or a fixed clock offline).
+- Each game has its own e2e port with `reuseExistingServer: false`; stop any leftover `serve.mjs` before running e2e.
+- The first `devvit upload` of a new app needs the owner to create it in a browser.
 - Lost score is 7 (`FAIL_SCORE`), so `maxScore` is 7 in `src/shared/game.ts`.
 - Core reads `location.hash` once: the bridge uses `history.replaceState`, never `location.hash =`.
 - localStorage is wiped on each app version, so the record lives in Redis (`POST /api/store`).

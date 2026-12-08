@@ -12,29 +12,29 @@ A daily wooden marble machine on Reddit. Tip the loose flippers so every numbere
 
 ### Inspiration
 
-Daily puzzles work best when they take two minutes and leave you wanting to compare notes. We wanted one that feels like a toy: a wooden board, a few marbles, and the small pleasure of a flipper clacking over. Reddit is where people already talk about their daily results, so the post itself should be the game.
+A daily puzzle should take two minutes and feel like a toy: a wooden board, a few marbles, a flipper clacking over. Reddit is where people compare daily results, so the post itself is the game.
 
 ### What it does
 
-Marbles drop in order down a pegboard. Each marble meets one flipper in every row, rolls off the side the flipper leans to, and tips it the other way behind it. Some flippers are bolted down. The loose ones are yours to set. Send every marble to the cup with its own number in six drops or fewer.
+Numbered marbles drop down a pegboard. Each meets one flipper per row, rolls the way it leans and tips it behind itself. Some flippers are bolted; the loose ones are yours to set. Send every marble to the cup with its own number in six drops or fewer.
 
-There is one board a day, the same for everyone. A short tutorial plays first, and a help button replays it. When the day ends you see your mark (one to three pips), how many people played, what share you did better than, and your streak. "Share as a comment" posts your result to the thread. Logged-out players can play, and are asked to log in to keep their streak.
+One board a day, the same for everyone. A short tutorial plays first and the help button replays it. At the end you see your mark (one to three pips), real counts of how many players finished clean, home or out, the share of players you beat, and your streak. Reload and the finished day reopens on its result. "Share as a comment" posts a spoiler-free line. Logged-out players can play and are asked to log in to keep a streak.
 
 ### How we built it
 
-The game is plain JavaScript, HTML, CSS and SVG, drawn at the screen's pixel ratio and sized to fit an inline post at 320 and 390 pixels wide. The rules live in one file that also runs in Node, so a separate second implementation of the rules checks it in tests. A small Devvit Web server (TypeScript, Hono, Redis) holds each player's record, counts plays per day and mark, and answers the stats line. A client bridge loads before the game, fetches the day and the saved record, and sends the result when a day ends. If the server is unreachable, the game plays from local state.
+Plain JavaScript, HTML, CSS and SVG, sized for an inline post at 390 and 320 pixels wide. The rules run in Node too, and tests check them against a second, separate version. A small Devvit Web server (TypeScript, Hono, Redis) keeps each player's record and counts finishes per day and mark. A client bridge loads the day and record, saves progress, and reports the result. If the server is unreachable, the game plays from local state.
 
 ### Challenges
 
-Making a daily board that cannot be beaten by one habit, such as tipping every loose flipper. We tuned the deal until the best blind habit earns the top mark on only 9 days of 30, and a test pins that number. Keeping text readable at 320 pixels wide was the other fight.
+A daily board that no single habit can beat, such as tipping every loose flipper. We tuned the deal until the best blind habit earns the top mark on only 9 of 30 days, and a test pins that number. Keeping text readable at 320 pixels wide was the other fight.
 
 ### What we learned
 
-Devvit wipes browser storage on every app version, so the player's record has to live on the server from the start. Small, fixed-size boards make the whole game testable: the tests play full days and measure every word in its place.
+Devvit wipes browser storage on every app version, so the record must live on the server. We also show no invented numbers: with fewer than three players, the screen says you are one of the first.
 
 ### What's next
 
-A shared screen with real player names and a "which flipper fooled you first?" thread, and a weekly recap post.
+A weekly recap post, and a way to compare which flipper fooled players first.
 
 ## Built with
 
@@ -46,6 +46,7 @@ No, N/A.
 
 ## Links
 
+- Reddit username (for the app): u/Individual-Job-9355
 - App page: TODO (`https://developers.reddit.com/apps/<app name>`)
 - Test post: TODO
 - Source: https://github.com/ArvindVivek/clackworks-reddit (private)

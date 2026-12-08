@@ -4,7 +4,7 @@ Devvit Web 0.15.6 app `clackworks-daily`. The game runs inside the daily shell; 
 
 ## Gate
 
-`npm run gate` (Clackworks e2e port 4334, set in `playwright.config.ts`): game rules (`tests/game/clackworks.test.cjs`), Vitest, `tsc --build`, ESLint, `vite build`, Playwright (`tests/e2e`, 390x512 and 320 wide, /api mocked). Screenshots land in `test-results/shots/`.
+`npm run gate` (Clackworks e2e port 4334, set in `playwright.config.ts`): game rules (`tests/game/clackworks.test.cjs`), Vitest, `tsc --build`, ESLint, `vite build`, Playwright (`tests/e2e`: `day.spec.ts` at 390x512 and 320 wide, and `fit.spec.ts`, the fit matrix below; /api mocked). Screenshots land in `test-results/shots/` (Playwright empties that folder at the start of every run).
 
 ## Rules
 
@@ -24,6 +24,8 @@ Marbles drop one at a time; before each drop any loose flipper may be tipped; a 
 - Today's moves are kept per level as `today:clackworks:<marbles>` = `{ day, a: "d,3,d,..." }` (d = drop, a number = flipper) plus `last:clackworks`, after every move (`keepMove`, `loadToday`, `replay` in `ui.js`). A reload replays them: the level touched last opens (result if finished, mid-play if not); the other levels are in the picker. Only today's day is kept, never a practice day.
 - Next day is gone. The result's main key is `Levels`; the picker's is `Practice` / `Today`. Practice shows an earlier day (`S.pday`), never a later one, and is never reported (the bridge only reports today's day). On the first day Practice is hidden.
 - The win show does not replay marbles. The old replay (`lap`) ran marbles 93 ms apart, less than the 140 ms a flipper takes to turn, so the top flipper fluttered. A test pins that no flipper turns faster than it can and none moves after the last landing.
+- The fit matrix (`tests/e2e/fit.ts`, `fit.spec.ts`): 13 window sizes at pixel ratios 1, 2, 3, every screen. It measures the text itself (the glyphs' ink from canvas metrics placed on the range's baseline, inside the nearest painted box and the frame; no scrolling across; every button inside the window; the page cannot be scrolled), and a self-test proves it can fail. The first strict version flagged tight line-heights (the font's line gap hangs below the box, not text running out), so vertical fit is judged on ink.
+- `html, body { overflow: clip }` and the wall backdrop are in `style.css`, not core.css: with `hidden`, Playwright's scrollIntoView (and a focus) scrolled the page and moved the scaled frame off the window.
 - The e2e overflow check waits for finite animations to end: a tapped plank pops to 1.03 scale for ~100 ms and sits up to 3 px outside its footer.
 - A result ignores taps for 320 ms (`S.lock`) so the tap that skipped the show cannot press what appears under it; tests wait 450 ms.
 - `ui.js` calls `host()` lazily: at boot `window.ClackHost` does not exist yet (the shell mounts after the scripts run), and the shell's replayed finishes arrive later through `ClackUI.stats`.

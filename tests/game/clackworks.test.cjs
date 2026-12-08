@@ -69,6 +69,29 @@ const REF = {
     };
     return { par: go(0, REF.start(p)), dead };
   },
+  // what a player who never looks ahead pays at best: before each marble, the cheapest way home from where the machine stands
+  // (every tie followed), whatever that does to the marbles after it
+  greedy(p) {
+    const keys = p.flippers.filter((f) => f.loose).map((f) => f.r + ':' + f.i), memo = new Map();
+    const go = (k, lean) => {
+      if (k === p.marbles) return 0;
+      const id = REF.id(k, lean);
+      if (memo.has(id)) return memo.get(id);
+      let least = Infinity, ends = [];
+      for (let sub = 0; sub < (1 << keys.length); sub++) {
+        const setup = Object.assign({}, lean);
+        let flips = 0;
+        keys.forEach((key, j) => { if ((sub >> j) & 1) { setup[key] = setup[key] === 'L' ? 'R' : 'L'; flips++; } });
+        const r = REF.march(p.rows, setup);
+        if (r.cup !== p.targets[k]) continue;
+        if (flips < least) { least = flips; ends = [r.lean]; } else if (flips === least) ends.push(r.lean);
+      }
+      const best = least === Infinity ? Infinity : least + Math.min(...ends.map((e) => go(k + 1, e)));
+      memo.set(id, best);
+      return best;
+    };
+    return go(0, REF.start(p));
+  },
   // the game as a plain object, to play against L.act step by step
   game(p) { return { p, lean: REF.start(p), k: 0, homes: [], flips: 0, since: 0, tried: [], outcome: null, misses: 0 }; },
   act(g, a) {
@@ -114,6 +137,11 @@ L.LEVELS.forEach((lv) => {
     eq(ref.par, p.par, tag + 'par is the fewest flips, found a second way');
     eq(ref.dead, 0, tag + 'no way of getting marbles home runs into a dead end');
     check(p.par >= lv.minPar && p.par <= lv.maxPar, tag + 'par ' + p.par + ' is within ' + lv.minPar + ' to ' + lv.maxPar);
+    // look-ahead: at Medium and Hard, the cheapest line for each marble alone cannot reach par (found a second way)
+    const greedy = REF.greedy(p);
+    eq(greedy, p.greedy, tag + 'the cheapest-per-marble line, found a second way');
+    if (lv.look) check(greedy > p.par, tag + 'needs look-ahead: the cheapest-per-marble line costs ' + greedy + ', par is ' + p.par);
+    else check(greedy >= p.par, tag + 'the cheapest-per-marble line is never under par');
     check(REF.march(p.rows, REF.start(p)).cup !== p.targets[0], tag + 'the first marble is not home as dealt');
     // the way home in the puzzle is a way home, in exactly par flips
     let g = L.createGame(d, lv.marbles);

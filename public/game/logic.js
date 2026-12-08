@@ -21,11 +21,12 @@ var Clack = (function () {
   var CAP = 40;                          // the largest score that is reported: more flips than that count as 40
   var NEAR = 3;                          // up to this many flips over par is two pips
   // The levels, by marbles. loose is how many flippers the player may tip. minPar and maxPar bound the fewest flips a
-  // machine of the level may need, so that no level is trivial or a chore.
+  // machine of the level may need, so that no level is trivial or a chore. look: the machine must need look-ahead, that is,
+  // playing each marble the cheapest way for that marble alone must cost more flips than par (Easy teaches the rule and does not).
   var LEVELS = [
-    { marbles: 3, name: 'Easy', rows: 3, loose: 4, minPar: 2, maxPar: 4 },
-    { marbles: 4, name: 'Medium', rows: 4, loose: 6, minPar: 4, maxPar: 7 },
-    { marbles: 5, name: 'Hard', rows: 4, loose: 7, minPar: 5, maxPar: 9 }
+    { marbles: 3, name: 'Easy', rows: 3, loose: 4, minPar: 2, maxPar: 4, look: false },
+    { marbles: 4, name: 'Medium', rows: 4, loose: 7, minPar: 4, maxPar: 8, look: true },
+    { marbles: 5, name: 'Hard', rows: 4, loose: 8, minPar: 5, maxPar: 10, look: true }
   ];
   var DEFAULT_MARBLES = 4;
   var HEADLINES = ['Clean run', 'Close one', 'Home safe', 'Got there'];
@@ -164,6 +165,37 @@ var Clack = (function () {
     return { par: best, dead: dead, plan: plan };
   }
 
+  // The cheapest-per-marble line: before each marble, take the way home that costs the fewest flips from where the machine
+  // stands, whatever it does to the marbles after it. When several ways tie, the best of them is taken, so this is the least
+  // that a player who never looks ahead can hope to pay. Returns that total, or -1 when the line gets stuck.
+  function greedy(rows, marbles, loose, start, targets) {
+    var P = flipperCount(rows), looseMask = 0, assigns = [], cur = {}, k, a;
+    loose.forEach(function (p) { looseMask |= 1 << p; });
+    var pinned = ((1 << P) - 1) & ~looseMask;
+    for (a = 0; a < (1 << loose.length); a++) {
+      var v = 0;
+      loose.forEach(function (p, j) { if ((a >> j) & 1) v |= 1 << p; });
+      assigns.push(v);
+    }
+    cur[start] = 0;
+    for (k = 0; k < marbles; k++) {
+      var next = {};
+      Object.keys(cur).forEach(function (key) {
+        var mask = +key, cost = cur[key], least = 99, ends = [];
+        assigns.forEach(function (set) {
+          var m2 = (mask & pinned) | set, run = dropMask(rows, m2), c = bitsSet(mask ^ m2);
+          if (run.cup !== targets[k]) return;
+          if (c < least) { least = c; ends = [run.mask]; } else if (c === least) ends.push(run.mask);
+        });
+        ends.forEach(function (end) { if (next[end] === undefined || next[end] > cost + least) next[end] = cost + least; });
+      });
+      cur = next;
+    }
+    var best = -1;
+    Object.keys(cur).forEach(function (key) { if (best < 0 || cur[key] < best) best = cur[key]; });
+    return best;
+  }
+
   // ---------------------------------------------------------------- daily machines
   function looseShapeOk(loose, flippers) {
     var rowsUsed = {};
@@ -191,6 +223,8 @@ var Clack = (function () {
       if (dropMask(rows, start).cup === targets[0]) continue;       // the first marble must need a flip
       var found = search(rows, m, loose, start, targets);
       if (found.par < lv.minPar || found.par > lv.maxPar || found.dead > 0) continue;
+      var line = greedy(rows, m, loose, start, targets);
+      if (lv.look ? line <= found.par : line < found.par) continue;      // look-ahead levels: the cheapest-per-marble line must miss par
       var wants = [];
       for (c = 0; c < cups; c++) wants.push(targets.indexOf(c));
       puzzleCache[key] = freezeDeep({
@@ -202,6 +236,7 @@ var Clack = (function () {
         wants: wants,                    // wants[c] = the marble cup c is waiting for, or -1 for a spare cup
         start: leansOf(start, P),        // how the machine arrives
         par: found.par,                  // the fewest flips that bring every marble home
+        greedy: line,                    // what playing each marble its cheapest way, with no look-ahead, costs at best
         plan: found.plan                 // one way to do it
       });
       return puzzleCache[key];
@@ -347,7 +382,7 @@ var Clack = (function () {
     DAYS: DAYS, CAP: CAP, NEAR: NEAR, LEVELS: LEVELS, DEFAULT_MARBLES: DEFAULT_MARBLES, HEADLINES: HEADLINES, WORDS: WORDS, TUTORIAL: TUTORIAL,
     mulberry32: mulberry32, seedFor: seedFor,
     clampDay: clampDay, levelOf: levelOf,
-    flipperIndex: flipperIndex, flipperCount: flipperCount, dropOne: dropOne, search: search,
+    flipperIndex: flipperIndex, flipperCount: flipperCount, dropOne: dropOne, search: search, greedy: greedy,
     buildPuzzle: buildPuzzle, practicePuzzle: practicePuzzle, createGame: createGame, createPractice: createPractice, act: act,
     canFlip: canFlip, canDrop: canDrop, triedBefore: triedBefore, lastRun: lastRun, misses: misses, refusal: refusal, mainWords: mainWords,
     scriptedDay: scriptedDay, markFor: markFor, headline: headline, summary: summary, copyLine: copyLine,

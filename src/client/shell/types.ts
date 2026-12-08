@@ -32,6 +32,9 @@ export type Shell = {
   /** Calls back once per finish of today's puzzle (not for practice or other days), and once more
    *  per kept finish when a post is reopened after finishing (restored: true). */
   onFinish(cb: (f: Finish) => void): void;
+  /** Calls back each time the game opens a day: isToday is false for an earlier day played as
+   *  practice, whose end screen must not carry today's stats or Share. */
+  onDay(cb: (day: number, isToday: boolean) => void): void;
   /** A day+variant's stats from GET /api/stats (default: this post's day, variant ""); null offline. */
   fetchStats(variant?: string, day?: number): Promise<Stats | null>;
   /** Posts text as a comment on this post from the player's account. */

@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import { context, reddit } from '@devvit/web/server';
 import type { ApiError } from '../../shared/api';
 import { deps } from '../core/platform';
-import { bindDay, comment, done, init, saveRecord } from '../core/daily';
+import { bindDay, comment, done, init, saveRecord, statsFor } from '../core/daily';
 import type { Viewer } from '../core/ports';
 
 export const api = new Hono();
@@ -40,6 +40,15 @@ function crash(c: Context, e: unknown) {
 api.get('/init', async (c) => {
   try {
     return c.json(await init(deps, postDay(), await viewer()));
+  } catch (e) {
+    return crash(c, e);
+  }
+});
+
+api.get('/stats', async (c) => {
+  try {
+    const query = { day: c.req.query('day'), variant: c.req.query('variant') };
+    return reply(c, await statsFor(deps, await viewer(), postDay(), query));
   } catch (e) {
     return crash(c, e);
   }

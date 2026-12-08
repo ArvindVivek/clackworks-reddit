@@ -3,14 +3,18 @@ import { GAME } from '../../shared/game';
 import { isDayNumber, todayDay } from '../../shared/day';
 import {
   COMMENT_MAX_CHARS,
+  DEFAULT_VARIANT,
   RECORD_MAX_BYTES,
+  VARIANT_MAX_CHARS,
   type ApiError,
+  type CommentResponse,
   type DayResult,
   type DoneResponse,
   type InitResponse,
   type Mark,
   type PlayerRecord,
   type Stats,
+  type StatsResponse,
 } from '../../shared/api';
 import type { Deps, Viewer } from './ports';
 
@@ -20,14 +24,25 @@ const DAY_TTL = 60 * 86_400;
 const LOCK_MS = 60_000;
 
 const p = GAME.slug;
+// Per-variant keys end in ":<variant>"; the default variant "" keeps the plain key.
+const dv = (day: number, v: string) => (v ? `${day}:${v}` : `${day}`);
 export const k = {
   post: (day: number) => `${p}:post:${day}`,
-  done: (day: number) => `${p}:done:${day}`,
-  marks: (day: number) => `${p}:marks:${day}`,
-  dist: (day: number) => `${p}:dist:${day}`,
+  done: (day: number, v: string) => `${p}:done:${dv(day, v)}`,
+  marks: (day: number, v: string) => `${p}:marks:${dv(day, v)}`,
+  dist: (day: number, v: string) => `${p}:dist:${dv(day, v)}`,
+  /** Players who finished any variant of the day (gates the share comment). */
+  played: (day: number) => `${p}:played:${day}`,
   comment: (day: number) => `${p}:comment:${day}`,
   user: (userId: string) => `${p}:user:${userId}`,
 };
+
+/** A variant from a request: a short string, "" when absent. null when malformed. */
+export function variantOf(v: unknown): string | null {
+  if (v === undefined || v === null) return DEFAULT_VARIANT;
+  if (typeof v !== 'string' || v.length > VARIANT_MAX_CHARS || !/^[\w-]*$/.test(v)) return null;
+  return v;
+}
 
 const fail = (code: ApiError['code'], error: string): ApiError => ({ ok: false, code, error });
 
@@ -94,15 +109,19 @@ export function liveStreak(rec: StreakRecord | null, today: number): number {
 export async function dayStats(
   deps: Deps,
   day: number,
+  variant: string,
   mine: DayResult | null,
   counted: boolean,
   streak: number,
 ): Promise<Stats> {
-  const [marks, dist] = await Promise.all([deps.redis.hGetAll(k.marks(day)), deps.redis.hGetAll(k.dist(day))]);
+  const [marks, dist] = await Promise.all([
+    deps.redis.hGetAll(k.marks(day, variant)),
+    deps.redis.hGetAll(k.dist(day, variant)),
+  ]);
   const n = (v: string | undefined) => Number(v ?? 0) || 0;
   const players = n(marks.players);
   const markCounts = { 1: n(marks['1']), 2: n(marks['2']), 3: n(marks['3']) };
-  let beatPct: number | null = null;
+  let beatPct = 0;
   if (mine) {
     const me = rankOf(mine);
     const worse = Object.entries(dist).reduce((sum, [rank, c]) => (Number(rank) < me ? sum + n(c) : sum), 0);
@@ -118,27 +137,46 @@ async function streakOf(deps: Deps, userId: string): Promise<StreakRecord | null
 
 // ---- the endpoints -----------------------------------------------------------------------------
 
-export async function init(deps: Deps, day: number, viewer: Viewer): Promise<InitResponse> {
-  if (!viewer) {
-    return { day, username: null, record: null, stats: await dayStats(deps, day, null, false, 0), result: null, commented: false };
-  }
-  const { redis } = deps;
-  const [rawRecord, rawStreak, rawResult, commentId] = await Promise.all([
-    redis.hGet(k.user(viewer.userId), 'record'),
-    redis.hGet(k.user(viewer.userId), 'streak'),
-    redis.hGet(k.done(day), viewer.userId),
-    redis.hGet(k.comment(day), viewer.userId),
+/** The viewer's own view of a day+variant: their first result (if any) and their live streak. */
+async function viewOf(deps: Deps, viewer: Viewer, day: number, variant: string) {
+  if (!viewer) return { result: null, streak: 0 };
+  const [rawResult, rawStreak] = await Promise.all([
+    deps.redis.hGet(k.done(day, variant), viewer.userId),
+    deps.redis.hGet(k.user(viewer.userId), 'streak'),
   ]);
-  const result = parse<DayResult>(rawResult);
-  const streak = liveStreak(parse<StreakRecord>(rawStreak), today(deps));
+  return { result: parse<DayResult>(rawResult), streak: liveStreak(parse<StreakRecord>(rawStreak), today(deps)) };
+}
+
+/** Day, viewer, saved record, and the default variant's stats once the viewer has finished it. */
+export async function init(deps: Deps, day: number, viewer: Viewer): Promise<InitResponse> {
+  if (!viewer) return { day, username: null, record: {}, stats: null, commented: false };
+  const [rawRecord, { result, streak }, commentedAs] = await Promise.all([
+    deps.redis.hGet(k.user(viewer.userId), 'record'),
+    viewOf(deps, viewer, day, DEFAULT_VARIANT),
+    deps.redis.hGet(k.comment(day), viewer.userId),
+  ]);
   return {
     day,
     username: viewer.username,
     record: parse<PlayerRecord>(rawRecord) ?? {},
-    stats: await dayStats(deps, day, result, !!result, streak),
-    result,
-    commented: !!commentId,
+    stats: result ? await dayStats(deps, day, DEFAULT_VARIANT, result, true, streak) : null,
+    commented: !!commentedAs,
   };
+}
+
+/** GET /api/stats: a day+variant's numbers, seen from the viewer's own result there if they have one. */
+export async function statsFor(
+  deps: Deps,
+  viewer: Viewer,
+  postDay: number,
+  query: { day?: string; variant?: string },
+): Promise<StatsResponse | ApiError> {
+  const day = query.day === undefined || query.day === '' ? postDay : Number(query.day);
+  const variant = variantOf(query.variant);
+  if (!Number.isInteger(day) || day < 1 || day > today(deps)) return fail('bad', 'bad day');
+  if (variant === null) return fail('bad', 'bad variant');
+  const { result, streak } = await viewOf(deps, viewer, day, variant);
+  return { stats: await dayStats(deps, day, variant, result, !!result, streak) };
 }
 
 /** Saves the player's record blob. Refuses anything that is not a flat object under the cap. */
@@ -153,40 +191,48 @@ export async function saveRecord(deps: Deps, viewer: Viewer, body: { record?: un
 }
 
 /**
- * A finished day. The first result a player sends for a day is the one that counts; later sends get
- * the stats for that first result. Logged-out players get stats without being counted.
+ * A finished day+variant. The first result a player sends for it is the one that counts; later sends
+ * get the stats for that first result. The streak counts a day once, whichever variant finished it.
+ * Logged-out players get stats without being counted.
  */
 export async function done(
   deps: Deps,
   viewer: Viewer,
   postDay: number,
-  body: { day?: unknown; score?: unknown; mark?: unknown },
+  body: { day?: unknown; score?: unknown; mark?: unknown; variant?: unknown },
 ): Promise<DoneResponse | ApiError> {
   if (body.day !== postDay) return fail('bad', 'not this post\'s day');
+  const variant = variantOf(body.variant);
+  if (variant === null) return fail('bad', 'bad variant');
   if (!isResult(body)) return fail('bad', 'bad result');
   const sent: DayResult = { score: body.score, mark: body.mark as Mark };
   const day = postDay;
-  if (!viewer) return { stats: await dayStats(deps, day, sent, false, 0), result: sent, recorded: false };
+  if (!viewer) return { stats: await dayStats(deps, day, variant, sent, false, 0) };
 
   const { redis } = deps;
-  const first = (await redis.hSetNX(k.done(day), viewer.userId, JSON.stringify(sent))) === 1;
+  const doneKey = k.done(day, variant);
+  const first = (await redis.hSetNX(doneKey, viewer.userId, JSON.stringify(sent))) === 1;
   let result = sent;
   let streakRec: StreakRecord | null;
   if (first) {
+    const marksKey = k.marks(day, variant);
+    const distKey = k.dist(day, variant);
     await Promise.all([
-      redis.hIncrBy(k.marks(day), 'players', 1),
-      redis.hIncrBy(k.marks(day), String(sent.mark), 1),
-      redis.hIncrBy(k.dist(day), String(rankOf(sent)), 1),
+      redis.hIncrBy(marksKey, 'players', 1),
+      redis.hIncrBy(marksKey, String(sent.mark), 1),
+      redis.hIncrBy(distKey, String(rankOf(sent)), 1),
+      redis.hSet(k.played(day), { [viewer.userId]: '1' }),
     ]);
-    await Promise.all([k.done(day), k.marks(day), k.dist(day)].map((key) => redis.expire(key, DAY_TTL)));
+    await Promise.all([doneKey, marksKey, distKey, k.played(day)].map((key) => redis.expire(key, DAY_TTL)));
+    // advanceStreak leaves a day already counted (another variant) as it was.
     streakRec = advanceStreak(await streakOf(deps, viewer.userId), day);
     await redis.hSet(k.user(viewer.userId), { streak: JSON.stringify(streakRec) });
   } else {
-    result = parse<DayResult>(await redis.hGet(k.done(day), viewer.userId)) ?? sent;
+    result = parse<DayResult>(await redis.hGet(doneKey, viewer.userId)) ?? sent;
     streakRec = await streakOf(deps, viewer.userId);
   }
   const streak = liveStreak(streakRec, today(deps));
-  return { stats: await dayStats(deps, day, result, true, streak), result, recorded: first };
+  return { stats: await dayStats(deps, day, variant, result, true, streak) };
 }
 
 /** Posts the player's share line as a comment on the post, once per player per day. */
@@ -196,19 +242,19 @@ export async function comment(
   postId: string | undefined,
   day: number,
   body: { text?: unknown },
-): Promise<{ ok: true; commentId: string } | ApiError> {
+): Promise<CommentResponse | ApiError> {
   if (!viewer) return fail('login', 'log in to comment');
   if (!postId) return fail('bad', 'no post');
   const text = typeof body.text === 'string' ? body.text.trim() : '';
   if (!text || text.length > COMMENT_MAX_CHARS) return fail('bad', 'bad comment text');
-  if (!(await deps.redis.hGet(k.done(day), viewer.userId))) return fail('bad', 'finish the day first');
+  if (!(await deps.redis.hGet(k.played(day), viewer.userId))) return fail('bad', 'finish the day first');
   const { redis } = deps;
   if (!(await redis.hSetNX(k.comment(day), viewer.userId, 'pending'))) return fail('conflict', 'already shared');
   try {
     const commentId = await deps.platform.commentAsUser(postId, text);
     await redis.hSet(k.comment(day), { [viewer.userId]: commentId });
     await redis.expire(k.comment(day), DAY_TTL);
-    return { ok: true, commentId };
+    return { ok: true };
   } catch (e) {
     await redis.hDel(k.comment(day), [viewer.userId]);
     throw e;

@@ -10,10 +10,14 @@ export type GameConfig = {
   lowerScoreIsBetter: boolean;
   /** The largest score a day can report. Scores outside 0..maxScore are refused. */
   maxScore: number;
-  /** The daily post's title. */
+  /** The daily post's title: the name, the day, and a 3-6 word hook saying what to do. */
   postTitle(day: number): string;
   /** The text Reddit shows where the app cannot run. */
   textFallback(day: number): string;
+  /** The moderator menu item. devvit.json is static JSON, so it repeats these two strings; a unit
+   *  test (tests/unit/config.test.ts) fails if they drift apart. */
+  menuLabel: string;
+  menuDescription: string;
 };
 
 export const GAME: GameConfig = {
@@ -24,4 +28,6 @@ export const GAME: GameConfig = {
   postTitle: (day) => `Clackworks #${day}: send every marble home`,
   textFallback: (day) =>
     `Clackworks #${day}. Tip the loose flippers so every numbered marble lands in its own cup in six drops or fewer. Open this post in the Reddit app or on reddit.com to play.`,
+  menuLabel: "Post today's Clackworks",
+  menuDescription: "Clackworks: post today's puzzle (only once per day)",
 };

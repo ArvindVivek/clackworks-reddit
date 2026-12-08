@@ -14,4 +14,4 @@ Built on Devvit for the Reddit Game of the Day hackathon.
 
 Clackworks, Devvit, Reddit, puzzle game, daily puzzle, marble puzzle, web game, hackathon
 
-**File:** demo.mp4 (56.0 s, 6.3 MB, h264 1920x1080 30/1, aac 44100 Hz, -14.3 LUFS)
+**File:** demo.mp4 (58.1 s, 6.3 MB, h264 1920x1080 30/1, aac 44100 Hz, -14.1 LUFS)

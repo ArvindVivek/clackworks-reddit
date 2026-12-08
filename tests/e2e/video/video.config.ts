@@ -148,10 +148,12 @@ export const config: VideoConfig = {
     await h.wait(800);
 
     // 3. how to play, with the real moves: the look-see drop misses and goes back, two flips, then the first marble home
-    h.beat('how', 2);
+    // the levels screen, held with Medium marked and the caption fully in, before the tap
+    h.beat('pick', 1.3);
     await h.caption('Pick a level to start');
-    await h.wait(700);
+    await h.wait(2000);
     await h.tap(h.inGame(`.level[data-level="${MEDIUM}"]`));
+    h.beat('how', 2);
     await h.wait(600);
     await h.caption('Drop one marble at a time');
     await h.wait(400);
@@ -189,7 +191,8 @@ export const config: VideoConfig = {
     await h.tap(h.inGame('#copy'), 'press');
     await h.wait(700);
     await h.stage('comments', false);
-    await h.wait(2200);
+    h.beat('comment', 1.7);       // the panel has slid in and the player's own comment has faded in
+    await h.wait(2600);
     await h.stage('comments', true);
     await h.wait(900);
 

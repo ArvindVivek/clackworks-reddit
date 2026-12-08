@@ -1,0 +1,133 @@
+/* Clackworks: a wooden toy on a cream wall. Eight colors: three woods, the wall, the ink, two paints and the paper of the labels. */
+#frame {
+  --wall: #F5ECD8; --birch: #EBD3A4; --shade: #C7A369; --walnut: #8A5A33; --ink: #43260F; --coral: #C9452E; --teal: #17706E; --paper: #FFF9EC;
+  --dark: rgba(67, 38, 15, 0.3); --light: rgba(255, 249, 236, 0.4);
+  --tut-line: #43260F; --tut-corner: 14px; --tut-dim: rgba(67, 38, 15, 0.14);
+  background: var(--wall); color: var(--ink); font: 400 20px/1.25 "Sniglet", sans-serif;
+}
+:where(#frame) p, :where(#frame) h1, :where(#frame) h2 { margin: 0; font-weight: 400; }
+:where(#frame) i { font-style: normal; }
+:where(#frame) button { border: 0; padding: 0; background: none; }
+#frame svg { display: block; }
+
+/* ---- the board, and the name burnt into its round top ---- */
+.wood { position: absolute; left: 0; top: 0; width: 100%; height: 100%; filter: drop-shadow(0 3px 3px rgba(67, 38, 15, 0.28)); }
+.crown { position: absolute; left: 0; top: 0; width: 100%; height: 56px; }
+.brand { position: absolute; left: 58px; right: 58px; top: 16px; height: 36px; display: flex; align-items: baseline; justify-content: center; gap: 8px; white-space: nowrap; }
+.name { font: 400 24px/36px "Chelsea Market", serif; color: var(--ink); text-shadow: 0 1px 0 rgba(255, 249, 236, 0.7); }
+.day { font: 400 20px/36px "Chelsea Market", serif; color: var(--ink); text-shadow: 0 1px 0 rgba(255, 249, 236, 0.7); }
+#frame[data-w="320"] .name { font-size: 22px; }
+/* help and sound: two walnut pegs the board hangs on. Quiet wood, no paint */
+.knob { position: absolute; top: 5px; width: 48px; height: 48px; border-radius: 50%; background: var(--walnut); color: var(--paper);
+  display: grid; place-items: center; font: 400 26px/1 "Chelsea Market", serif;
+  box-shadow: inset 0 3px 0 rgba(255, 249, 236, 0.28), inset 0 -4px 0 rgba(67, 38, 15, 0.34), 0 3px 3px rgba(67, 38, 15, 0.36); }
+#help { left: 5px; }
+#sound { right: 5px; }
+
+/* ---- the goal line: one sentence on a plain paper label. The face has one weight, so it is set larger, not bolder ---- */
+.goal { position: absolute; left: 12px; right: 12px; top: 57px; height: 33px; padding: 0 6px; background: var(--paper); border-radius: 9px;
+  box-shadow: 0 2px 0 var(--dark); text-align: center; font-size: 24px; line-height: 33px; }
+.goal span { display: inline-block; }
+#frame[data-w="320"] .goal { height: 57px; padding: 3px 6px 0; font-size: 22px; line-height: 26px; }
+
+/* ---- the machine ---- */
+.machine { position: absolute; left: 10px; top: 94px; width: calc(100% - 20px); height: 342px; }
+#frame[data-w="320"] .machine { top: 118px; height: 318px; }
+.zone { position: absolute; left: 0; width: 100%; }
+.zone .in { position: absolute; left: 0; width: 100%; }
+.machine svg.static, .machine svg.road, .mini svg.static, .mini svg.ring, .mini svg.lead { position: absolute; left: 0; top: 0; pointer-events: none; }
+.railzone { position: absolute; }
+/* a cup's tag: the number of the marble it wants, in the marble's own paint */
+.tag { position: absolute; width: 32px; height: 24px; border-radius: 7px; background: var(--coral); color: var(--paper);
+  box-shadow: inset 0 -2px 0 rgba(67, 38, 15, 0.26); font: 400 24px/25px "Chelsea Market", serif; text-align: center; }
+/* a flipper: a teal plank on a wedge. It leans left unless it carries the class r */
+.flip { position: absolute; display: block; }
+.flip .arm { position: absolute; display: block; rotate: -20deg; transition: rotate 0.14s cubic-bezier(0.3, 1.7, 0.6, 1); }
+.flip.r .arm { rotate: 20deg; }
+.flip .pin { position: absolute; display: block; width: 22px; height: 22px; }
+/* a marble: painted wood with its number, moved by its transform */
+.marble { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
+.marble b { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: grid; place-items: center; padding-bottom: 1px;
+  font: 400 24px/1 "Chelsea Market", serif; color: var(--paper); }
+.marble .badge { position: absolute; right: -5px; top: -5px; width: 20px; height: 20px; }
+.marble.ghost { opacity: 0.62; }
+/* the plate: the reason for a refused tap, at rest on the free half of the rail row */
+.plate { position: absolute; display: grid; place-items: center; background: var(--paper); border-radius: 9px; box-shadow: 0 2px 0 var(--dark);
+  font-size: 20px; line-height: 1; white-space: nowrap; }
+#frame[data-w="320"] .plate { font-size: 18px; }
+.glide .marble { transition: transform 0.26s cubic-bezier(0.3, 0.9, 0.4, 1); }
+#frame.practice .goal { visibility: hidden; }
+/* a word that floats off a cup when a marble comes home */
+.fx-float.home { padding: 1px 8px; border-radius: 9px; background: var(--paper); color: var(--ink); font: 400 20px/26px "Sniglet", sans-serif; }
+
+/* ---- the plank row: planks hung on two pegs. Coral paint when it will do something, bare wood lying flat when it will not ---- */
+.foot { position: absolute; left: 14px; right: 14px; top: 440px; height: 60px; display: flex; gap: 10px; }
+.plank { position: relative; top: 0; flex: 1 1 auto; min-width: 0; height: 60px; border-radius: 11px; background: var(--coral); color: var(--paper);
+  font: 400 22px/1 "Chelsea Market", serif; text-transform: uppercase; white-space: nowrap;
+  box-shadow: inset 0 3px 0 rgba(255, 249, 236, 0.3), inset 0 -5px 0 rgba(67, 38, 15, 0.3), 0 4px 0 rgba(67, 38, 15, 0.4); }
+.plank::before, .plank::after { content: ""; position: absolute; top: 50%; width: 12px; height: 12px; margin-top: -7px; border-radius: 50%;
+  background: var(--birch); box-shadow: inset 0 -2px 0 rgba(67, 38, 15, 0.35), 0 1px 0 rgba(67, 38, 15, 0.3); }
+.plank::before { left: 10px; }
+.plank::after { right: 10px; }
+.plank.dull { top: 3px; background: var(--shade); color: var(--ink); box-shadow: inset 0 2px 0 rgba(255, 249, 236, 0.3), inset 0 -2px 0 rgba(67, 38, 15, 0.2); }
+.plank.quiet { flex: 0 0 88px; background: var(--shade); color: var(--ink); font-size: 20px;
+  box-shadow: inset 0 2px 0 rgba(255, 249, 236, 0.3), inset 0 -3px 0 rgba(67, 38, 15, 0.2), 0 2px 0 rgba(67, 38, 15, 0.3); }
+.plank.quiet::before, .plank.quiet::after { display: none; }
+#frame[data-w="320"][data-view="result"] #main { font-size: 20px; }
+#frame[data-w="320"][data-view="result"] #main::before { left: 6px; }
+#frame[data-w="320"][data-view="result"] #main::after { right: 6px; }
+
+/* ---- the result: the label on the toy's box ---- */
+.box { position: absolute; left: 12px; right: 12px; top: 58px; height: 376px; background: var(--paper); border-radius: 12px; box-shadow: 0 3px 0 var(--dark); text-align: center; }
+.band { height: 50px; border-radius: 12px 12px 0 0; background: var(--coral); display: flex; align-items: center; justify-content: center; gap: 8px; }
+.box.lost .band { background: var(--walnut); }
+.headline { font: 400 28px/50px "Chelsea Market", serif; color: var(--paper); text-transform: uppercase; white-space: nowrap; }
+.band .star { display: none; width: 24px; height: 24px; }
+.box.best .band .star { display: block; }
+.score { height: 92px; margin-top: 6px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.lead { width: 92px; text-align: right; font-size: 22px; line-height: 26px; }
+.lead span { display: block; }
+.of { width: 92px; text-align: left; font-size: 22px; line-height: 26px; }
+.big { position: relative; flex: none; width: 88px; height: 88px; }
+.big i { position: absolute; left: 0; top: 0; }
+.big b { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: grid; place-items: center; padding-bottom: 3px;
+  font: 400 56px/1 "Chelsea Market", serif; color: var(--paper); }
+.pips { height: 30px; margin-top: 4px; display: flex; align-items: center; justify-content: center; gap: 10px; }
+.pips i { display: block; width: 28px; height: 28px; }
+.pips i.full { animation: pip-in 0.32s cubic-bezier(0.3, 1.6, 0.6, 1) backwards; animation-delay: calc(var(--k) * 150ms + 350ms); }
+@keyframes pip-in { from { scale: 0; } to { scale: 1; } }
+/* the bars: a stack of small marbles for each drop the sample players came home on */
+.bars { height: 154px; margin: 2px 8px 0; display: flex; align-items: flex-end; }
+.col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+.who { display: block; height: 22px; padding: 0 4px; border-radius: 11px; background: var(--teal); color: var(--paper); font-size: 18px; line-height: 22px; white-space: nowrap; }
+.col .n { font-size: 20px; line-height: 22px; }
+.stack { display: flex; flex-direction: column-reverse; align-items: center; padding-bottom: 3px; }
+.stack i { display: block; width: 14px; height: 14px; margin-top: -1px; border-radius: 50%; background: var(--shade); box-shadow: inset 0 -2px 0 rgba(67, 38, 15, 0.22); }
+.stack i.none { width: 14px; height: 3px; border-radius: 2px; box-shadow: none; }
+.col.you .stack i { background: var(--coral); }
+.col .lab { min-width: 30px; height: 24px; padding: 0 2px; border-radius: 6px; background: var(--birch); font: 400 18px/25px "Chelsea Market", serif; }
+.cap { margin-top: 4px; font-size: 20px; line-height: 24px; }
+
+/* ---- everyone: one sentence, the day's machine as dealt, and the question for the thread ---- */
+.line { position: absolute; left: 12px; right: 12px; top: 58px; height: 58px; padding: 4px 8px; background: var(--paper); border-radius: 9px;
+  box-shadow: 0 2px 0 var(--dark); text-align: center; font-size: 20px; line-height: 25px; text-wrap: balance; }
+.mini { position: absolute; left: 10px; top: 122px; width: calc(100% - 20px); height: 268px; }
+.mini .who { position: absolute; }
+.thread { position: absolute; left: 12px; right: 12px; top: 394px; height: 36px; background: var(--paper); border-radius: 9px; box-shadow: 0 2px 0 var(--dark);
+  text-align: center; font-size: 20px; line-height: 36px; white-space: nowrap; }
+
+/* ---- the tutorial: a paper label over the practice machine, a carved hand, wooden buttons ---- */
+#frame .tut .tut-bubble { top: 56px !important; left: 12px; right: 12px; padding: 8px 12px; background: var(--paper); color: var(--ink);
+  border-radius: 12px; box-shadow: 0 3px 0 var(--dark); font: 400 20px/25px "Sniglet", sans-serif; }
+#frame .tut .tut-say { margin: 0 0 4px; height: 50px; display: grid; align-items: center; text-wrap: balance; }
+#frame .tut .tut-row { height: 48px; }
+#frame .tut .tut-count { font: 400 18px/1 "Chelsea Market", serif; }
+#frame .tut .tut-skip, #frame .tut .tut-next { height: 48px; min-width: 84px; padding: 0 12px; border-radius: 10px; font: 400 20px/1 "Chelsea Market", serif; text-transform: uppercase; }
+#frame .tut .tut-skip { background: var(--birch); color: var(--ink); box-shadow: inset 0 -3px 0 rgba(67, 38, 15, 0.22); }
+#frame .tut .tut-next { background: var(--walnut); color: var(--paper); box-shadow: inset 0 3px 0 rgba(255, 249, 236, 0.25), inset 0 -4px 0 rgba(67, 38, 15, 0.3); }
+#frame .tut .tut-go { height: 58px; min-width: 220px; padding: 0 12px; border-radius: 11px; background: var(--coral); color: var(--paper);
+  font: 400 24px/1 "Chelsea Market", serif; text-transform: uppercase;
+  box-shadow: inset 0 3px 0 rgba(255, 249, 236, 0.3), inset 0 -5px 0 rgba(67, 38, 15, 0.3), 0 4px 0 rgba(67, 38, 15, 0.4); }
+#frame .tut[data-step="go"] .tut-bubble { top: 46px !important; }
+#frame .tut[data-step="go"] .tut-row { height: 62px; align-items: flex-start; }
+#frame .tut .tut-veil { background: rgba(67, 38, 15, 0.4); }

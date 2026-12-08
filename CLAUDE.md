@@ -15,7 +15,7 @@ Devvit Web 0.15.6 app `clackworks-daily`. The game runs inside the daily shell; 
 
 ## The game in one paragraph
 
-Marbles drop one at a time; before each drop any loose flipper may be tipped; a marble that lands in the wrong cup goes back and the flippers stay as set; score = flips (par is exact, found by search); three levels by marbles (3, 4, 5), each its own machine, result, record and `variant` ("3", "4", "5") to /api/done; Practice is an earlier day only. Rules: `public/game/logic.js`. Page: `public/game/ui.js` (levels screen, play, result). Shell seam: `src/client/game/game.ts` (`window.ClackHost` in, `window.ClackUI.stats(variant, stats)` out).
+Marbles drop one at a time; before each drop any loose flipper may be tipped; a marble that lands in the wrong cup goes back and the flippers stay as set; score = flips (par is exact, found by search; at Medium and Hard the cheapest-per-marble line must miss par, so look-ahead is needed); three levels by marbles (3, 4, 5), each its own machine, result, record and `variant` ("3", "4", "5") to /api/done; Practice is an earlier day only. Rules: `public/game/logic.js`. Page: `public/game/ui.js` (levels screen, play, result). Shell seam: `src/client/game/game.ts` (`window.ClackHost` in, `window.ClackUI.stats(variant, stats)` out).
 
 ## Gotchas (with causes)
 

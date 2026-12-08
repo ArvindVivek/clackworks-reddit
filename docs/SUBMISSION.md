@@ -26,7 +26,7 @@ Plain JavaScript, HTML, CSS and SVG. Every daily board is checked by listing eve
 
 ### Challenges
 
-Boards that need thought: the first marble must need a flip, par must sit in a range per level, and no good move may strand a later marble. The old end-of-day replay fluttered the top flipper, because marbles ran 93 ms apart and a flipper takes 140 ms to turn. We found it by recording every flipper change; a test pins it.
+Boards that need thought: at Medium and Hard, playing each marble its cheapest way must cost more than par, so you must look ahead; and no good move may strand a later marble. The old end-of-day replay fluttered the top flipper, because marbles ran 93 ms apart and a flipper takes 140 ms to turn. We found it by recording every flipper change; a test pins it.
 
 ### What we learned
 

@@ -54,7 +54,7 @@ describe('post to day binding', () => {
     const b = await ensureDailyPost(deps, 3);
     expect(a).toEqual({ postId: 't3_post1', created: true });
     expect(b).toEqual({ postId: 't3_post1', created: false });
-    expect(platform.log.posts).toEqual([{ title: "Clackworks #3: send every marble home", day: 3 }]);
+    expect(platform.log.posts).toEqual([{ title: "Clackworks #3: one marble at a time", day: 3 }]);
   });
 });
 
@@ -71,7 +71,7 @@ describe('done', () => {
   it('refuses a result for another day, out of range, or a bad variant', async () => {
     const { deps } = fakeDeps('2026-12-08');
     expect(await done(deps, alice, 1, { day: 2, score: 2, mark: 3 })).toMatchObject({ ok: false, code: 'bad' });
-    expect(await done(deps, alice, 1, { day: 1, score: 9, mark: 3 })).toMatchObject({ ok: false, code: 'bad' });
+    expect(await done(deps, alice, 1, { day: 1, score: 41, mark: 3 })).toMatchObject({ ok: false, code: 'bad' });
     expect(await done(deps, alice, 1, { day: 1, score: 2, mark: 4 })).toMatchObject({ ok: false, code: 'bad' });
     expect(await done(deps, alice, 1, { day: 1, score: 2, mark: 3, variant: 4 })).toMatchObject({ code: 'bad' });
     expect(await done(deps, alice, 1, { day: 1, score: 2, mark: 3, variant: 'a:b' })).toMatchObject({ code: 'bad' });
@@ -117,7 +117,7 @@ describe('variants', () => {
 });
 
 describe('stats math', () => {
-  it('ranks by mark first, then fewer tries for Clackworks', () => {
+  it('ranks by mark first, then fewer flips for Clackworks', () => {
     expect(rankOf({ mark: 3, score: 3 })).toBeGreaterThan(rankOf({ mark: 2, score: 4 }));
     expect(rankOf({ mark: 3, score: 1 })).toBeGreaterThan(rankOf({ mark: 3, score: 2 }));
     expect(rankOf({ mark: 2, score: 6 })).toBeGreaterThan(rankOf({ mark: 1, score: 6 }));

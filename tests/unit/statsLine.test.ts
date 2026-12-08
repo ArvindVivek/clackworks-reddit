@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crowdOf, statsLine } from '../../src/client/game/game';
+import { statsLine } from '../../src/client/game/game';
 import type { Stats } from '../../src/shared/api';
 
 const s = (players: number, beatPct: number, streak: number): Stats => ({
@@ -25,8 +25,5 @@ describe('the result screen caption', () => {
   });
   it('drops the comparison when nobody was beaten', () => {
     expect(statsLine(s(5, 0, 2), true)).toBe('5 played today\nstreak 2');
-  });
-  it('hands the real mark counts to the bars', () => {
-    expect(crowdOf(s(7, 10, 1), true).counts).toEqual({ 1: 0, 2: 0, 3: 7 });
   });
 });

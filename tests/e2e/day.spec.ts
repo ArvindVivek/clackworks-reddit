@@ -5,12 +5,22 @@ const SHOTS = 'test-results/shots';
 // A day after the first, so each tap of Drop sends every marble (day one sends one at a time).
 const DAY = 3;
 
-type Mock = { username: string | null; failApi?: boolean; commented?: boolean; posted: Record<string, unknown[]> };
+/** The mocked server: it remembers the saved record, the player's result and a comment, like the real one. */
+type Mock = {
+  username: string | null;
+  players?: number;
+  failApi?: boolean;
+  record: Record<string, unknown>;
+  finished: boolean;
+  commented: boolean;
+  posted: Record<string, unknown[]>;
+};
+const newMock = (over: Partial<Mock> = {}): Mock => ({ username: null, record: {}, finished: false, commented: false, posted: {}, ...over });
 
-const stats = (players: number, beatPct: number | null, streak: number): Stats => ({
+const stats = (players: number, streak: number): Stats => ({
   players,
-  markCounts: { 1: 0, 2: players - 1, 3: 1 },
-  beatPct,
+  markCounts: players === 1 ? { 1: 0, 2: 0, 3: 1 } : { 1: Math.round(players * 0.08), 2: players - Math.round(players * 0.08) - Math.round(players * 0.27), 3: Math.round(players * 0.27) },
+  beatPct: players > 1 ? 87 : 0,
   streak,
 });
 
@@ -22,27 +32,30 @@ async function mockApi(page: Page, m: Mock): Promise<void> {
     if (m.failApi) return route.fulfill({ status: 503, body: '' });
     const json = (data: unknown, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) });
+    const mine = () => stats(m.players ?? 1234, m.username ? 4 : 0);
     if (path === 'init') {
       const init: InitResponse = {
         day: DAY,
         username: m.username,
-        record: null,
-        stats: stats(0, null, 0),
-        result: null,
-        commented: m.commented ?? false,
+        record: m.record,
+        stats: m.finished ? mine() : null,
+        commented: m.commented,
       };
       return json(init);
     }
     if (path === 'done') {
-      const done: DoneResponse = {
-        stats: stats(1234, 87, m.username ? 4 : 0),
-        result: { score: 1, mark: 3 },
-        recorded: m.username !== null,
-      };
+      if (m.username) m.finished = true;
+      const done: DoneResponse = { stats: mine() };
       return json(done);
     }
-    if (path === 'store') return json({ ok: true });
-    if (path === 'comment') return json({ ok: true, commentId: 't1_x' });
+    if (path === 'store') {
+      m.record = (body as { record: Record<string, unknown> }).record;
+      return json({ ok: true });
+    }
+    if (path === 'comment') {
+      m.commented = true;
+      return json({ ok: true });
+    }
     return json({}, 404);
   });
 }
@@ -60,7 +73,7 @@ function watchErrors(page: Page, allowApiFailures: boolean): string[] {
   return errors;
 }
 
-/** Plays today's machine with real taps: the scripted day (a first drop, the flippers that fix it, the second drop), then See everyone. */
+/** Plays today's machine with real taps: the scripted day (a first drop, the flippers that fix it, the second drop). */
 async function playDay(page: Page): Promise<void> {
   await expect(page.locator('body')).not.toHaveClass(/booting/);
   await expect(page.locator('#main')).toBeVisible();
@@ -79,12 +92,6 @@ async function playDay(page: Page): Promise<void> {
     }
   }
   await expect(page.locator('#frame')).toHaveAttribute('data-view', 'result', { timeout: 20_000 });
-  await expect(page.locator('#mainlabel')).toContainText(/everyone/i);
-  // the first tap may only end the result's celebration (a tap skips it), so tap until the next screen opens
-  await expect(async () => {
-    await page.locator('#main').click();
-    await expect(page.locator('#frame')).toHaveAttribute('data-view', 'community', { timeout: 1200 });
-  }).toPass({ timeout: 10_000 });
 }
 
 /** Every element with text inside #frame fits its own box, the panel it sits in, and the frame. */
@@ -110,49 +117,95 @@ async function overflowing(page: Page): Promise<string[]> {
   });
 }
 
-test('logged in: a full day ends on the stats line and shares as a comment', async ({ page }, info) => {
-  const m: Mock = { username: 'tester', posted: {} };
+test('logged in: a full day ends on the real numbers and shares as a comment', async ({ page }, info) => {
+  const m = newMock({ username: 'tester' });
   const errors = watchErrors(page, false);
   await mockApi(page, m);
   await page.goto('/index.html#tut=0');
   await playDay(page);
 
-  const statsEl = page.locator('#rd-stats');
-  await expect(statsEl).toBeVisible();
-  await expect(statsEl).toHaveText('1,234 played today · you did better than 87% · streak 4');
+  const cap = page.locator('#cap');
+  const wide = info.project.name.includes('320');
+  await expect(cap).toHaveText(wide ? /^1,234 played today\s+better than 87% · streak 4$/ : /^1,234 played today\s+you did better than 87% · streak 4$/);
+  await expect(page.locator('#bars .col')).toHaveCount(3);
+  await expect(page.locator('#bars .col.you')).toHaveCount(1);
   expect(m.posted['done']).toEqual([{ day: DAY, score: 2, mark: 3 }]);
 
-  const share = page.locator('#rd-share');
+  const share = page.locator('#copy');
   await expect(share).toHaveText('Share as a comment');
   await expect(share).toBeInViewport();
+  await expect(page.locator('#mainlabel')).toHaveText('Next day');
   expect(await overflowing(page)).toEqual([]);
   await page.screenshot({ path: `${SHOTS}/end-logged-in-${info.project.name}.png` });
 
   await share.click();
-  await expect(share).toHaveText('Shared as a comment');
+  await expect(share).toHaveText('Shared');
   await expect(share).toBeDisabled();
   const sent = m.posted['comment']?.[0] as { text: string };
   expect(sent.text).toMatch(/^Clackworks #3 xO Home on drop 2 of 6$/);
   expect(errors).toEqual([]);
 });
 
+test('reload: a finished day reopens on its result with the real numbers, and Shared stays', async ({ page }, info) => {
+  const m = newMock({ username: 'tester' });
+  const errors = watchErrors(page, false);
+  await mockApi(page, m);
+  await page.goto('/index.html#tut=0');
+  await playDay(page);
+  await expect(page.locator('#copy')).toHaveText('Share as a comment');
+  await page.waitForTimeout(1200); // the record is saved to the server a moment after the last move
+  expect(m.record['cw-done']).toEqual({ day: DAY, score: 2 });
+
+  // a new app version wipes the browser's own storage: only the server's record is left
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(page.locator('#frame')).toHaveAttribute('data-view', 'result');
+  await expect(page.locator('#headline')).not.toBeEmpty();
+  await expect(page.locator('#score')).toHaveText('2');
+  await expect(page.locator('#cap')).toContainText('1,234 played today');
+  await expect(page.locator('#copy')).toHaveText('Share as a comment');
+  expect(await overflowing(page)).toEqual([]);
+  await page.screenshot({ path: `${SHOTS}/reload-${info.project.name}.png` });
+
+  await page.locator('#copy').click();
+  await expect(page.locator('#copy')).toHaveText('Shared');
+  await page.reload();
+  await expect(page.locator('#frame')).toHaveAttribute('data-view', 'result');
+  await expect(page.locator('#copy')).toHaveText('Shared');
+  await expect(page.locator('#copy')).toBeDisabled();
+  expect(m.posted['done']).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
 test('logged out: the day still counts locally and asks to log in to keep the streak', async ({ page }, info) => {
-  const m: Mock = { username: null, posted: {} };
+  const m = newMock();
   const errors = watchErrors(page, false);
   await mockApi(page, m);
   await page.goto('/index.html#tut=0');
   await playDay(page);
 
-  await expect(page.locator('#rd-stats')).toContainText('1,234 played today · you did better than 87%');
-  await expect(page.locator('#rd-stats')).not.toContainText('streak 0');
-  await expect(page.locator('#rd-share')).toHaveText('Log in to keep your streak');
+  await expect(page.locator('#cap')).toHaveText(/^1,234 played today\s+Log in to keep your streak$/);
+  await expect(page.locator('#copy')).toHaveText('Log in');
   expect(await overflowing(page)).toEqual([]);
   await page.screenshot({ path: `${SHOTS}/end-logged-out-${info.project.name}.png` });
   expect(errors).toEqual([]);
 });
 
-test('server down: the game plays from local state and keeps its own end screen', async ({ page }, info) => {
-  const m: Mock = { username: null, failApi: true, posted: {} };
+test('few players: no head count, only a welcome', async ({ page }, info) => {
+  const m = newMock({ username: 'tester', players: 1 });
+  const errors = watchErrors(page, false);
+  await mockApi(page, m);
+  await page.goto('/index.html#tut=0');
+  await playDay(page);
+
+  await expect(page.locator('#cap')).toHaveText("You're one of the first to play today");
+  expect(await overflowing(page)).toEqual([]);
+  await page.screenshot({ path: `${SHOTS}/end-first-${info.project.name}.png` });
+  expect(errors).toEqual([]);
+});
+
+test('server down: the game plays from local state and keeps Copy', async ({ page }, info) => {
+  const m = newMock({ failApi: true });
   const errors = watchErrors(page, true);
   await mockApi(page, m);
   // with the server down the day comes from the clock: the third puzzle day (Pacific time)
@@ -160,9 +213,9 @@ test('server down: the game plays from local state and keeps its own end screen'
   await page.goto('/index.html#tut=0');
   await playDay(page);
 
-  await expect(page.locator('#rd-stats')).toBeHidden();
-  await expect(page.locator('#rd-share')).toBeHidden();
-  await expect(page.locator('#thread')).toHaveText('Which flipper fooled you first?');
+  await expect(page.locator('#bars .col')).toHaveCount(0);
+  await expect(page.locator('#cap')).toBeEmpty();
+  await expect(page.locator('#copy')).toHaveText('Copy');
   expect(await overflowing(page)).toEqual([]);
   await page.screenshot({ path: `${SHOTS}/end-offline-${info.project.name}.png` });
   expect(errors).toEqual([]);

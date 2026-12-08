@@ -1,9 +1,14 @@
 /* Clackworks: a wooden toy on a cream wall. Eight colors: three woods, the wall, the ink, two paints and the paper of the labels. */
+/* The window around the frame is the wall the board hangs on: cream, with a faint plank seam every 48 px. The frame is scaled to
+   fit the window and keeps its shape, so on a tall phone or a desktop this is what shows above, below and beside it. The page
+   cannot be scrolled at all (clip, not hidden: hidden still lets focus and scrollIntoView move a frame that is scaled to fit). */
+html, body { overflow: clip; background-color: #F5ECD8; }
+body { background-image: repeating-linear-gradient(180deg, transparent 0, transparent 46px, rgba(67, 38, 15, 0.06) 46px, rgba(67, 38, 15, 0.06) 48px); }
 #frame {
   --wall: #F5ECD8; --birch: #EBD3A4; --shade: #C7A369; --walnut: #8A5A33; --ink: #43260F; --coral: #C9452E; --teal: #17706E; --paper: #FFF9EC;
   --dark: rgba(67, 38, 15, 0.3); --light: rgba(255, 249, 236, 0.4);
   --tut-line: #43260F; --tut-corner: 14px; --tut-dim: rgba(67, 38, 15, 0.14);
-  background: var(--wall); color: var(--ink); font: 400 20px/1.25 "Sniglet", sans-serif;
+  color: var(--ink); font: 400 20px/1.25 "Sniglet", sans-serif;     /* no background of its own: the wall behind it carries on under the board */
 }
 :where(#frame) p, :where(#frame) h1, :where(#frame) h2 { margin: 0; font-weight: 400; }
 :where(#frame) i { font-style: normal; }

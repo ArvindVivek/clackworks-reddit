@@ -17,6 +17,7 @@
 .name { font: 400 24px/36px "Chelsea Market", serif; color: var(--ink); text-shadow: 0 1px 0 rgba(255, 249, 236, 0.7); }
 .day { font: 400 20px/36px "Chelsea Market", serif; color: var(--ink); text-shadow: 0 1px 0 rgba(255, 249, 236, 0.7); }
 #frame[data-w="320"] .name { font-size: 22px; }
+#frame.past .day { font-size: 18px; }
 /* help and sound: two walnut pegs the board hangs on. Quiet wood, no paint */
 .knob { position: absolute; top: 5px; width: 48px; height: 48px; border-radius: 50%; background: var(--walnut); color: var(--paper);
   display: grid; place-items: center; font: 400 26px/1 "Chelsea Market", serif;
@@ -110,6 +111,9 @@
 .stack i.none { width: 14px; height: 3px; border-radius: 2px; box-shadow: none; }
 .col.you .stack i { background: var(--coral); }
 .col .lab { min-width: 30px; height: 24px; padding: 0 2px; border-radius: 6px; background: var(--birch); font: 400 18px/25px "Chelsea Market", serif; }
+/* no numbers about other players (the server is down, or this is a practice day): the label shrinks to what it shows */
+.box.alone { height: 196px; }
+.box.alone .bars, .box.alone .cap { display: none; }
 .cap { margin: 4px 14px 0; height: 48px; font-size: 20px; line-height: 24px; white-space: pre-line; }
 
 /* ---- the tutorial: a paper label over the practice machine, a carved hand, wooden buttons ---- */

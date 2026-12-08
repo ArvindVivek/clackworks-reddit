@@ -10,6 +10,14 @@
   // the day back as it was: a finished day opens on its result, a part-played one resumes. Only today's day is kept; a
   // replay of another day (Next day) must never overwrite it. The rules are deterministic, so the moves are all it takes.
   var KEPT = 'today:' + SLUG, KEPT_MAX = 80;
+  // After a day, the end screen offers an earlier day as practice, newest first and round again. Never a later day: each
+  // day is a post of its own, and opening tomorrow's here would spoil it. On the first day there is none. A practice day
+  // is never reported or kept (keepMove), so it cannot touch today's record.
+  var PRACTICE = 'Practice', TOMORROW = 'Tomorrow';
+  function practiceDay() {
+    if (S.first === null || S.first <= 1) return 0;
+    return S.day > 1 && S.day <= S.first ? S.day - 1 : S.first - 1;
+  }
   function keepMove(st, action) {
     if (st !== S.today || S.day !== S.first || Core.opts.demo) return;
     S.acts.push(action);
@@ -114,7 +122,7 @@
   }
   function mainWords() {
     var st = seat();
-    if (S.view === 'result') return { text: W.nextDay, dull: false };
+    if (S.view === 'result') return practiceDay() ? { text: PRACTICE, dull: false } : { text: TOMORROW, dull: true };
     if (S.anim || S.winning) return { text: W.skip, dull: true };     // the button lies flat while anything runs
     if (waiting(st)) return { text: W.next, dull: false };
     return L.mainWords(st.g);
@@ -146,7 +154,10 @@
     });
     drawGhost();
     drawMain();
-    $('day').textContent = '#' + S.day;
+    $('day').textContent = '#' + S.day + (S.day === S.first ? '' : ' · Practice');
+    // between the two knobs there is room for the name and one more word at 320 wide: the number gives way
+    if (S.day !== S.first && FW === 320) $('day').textContent = 'Practice';
+    frame.classList.toggle('past', S.day !== S.first);
   }
 
   // ---- small answers ----
@@ -197,7 +208,7 @@
   }
   function tapMain() {
     var st, g, why, after, sum;
-    if (S.view === 'result') { press(); startDay(L.nextDayOf(S.day)); return; }
+    if (S.view === 'result') { if (practiceDay()) { press(); startDay(practiceDay()); } return; }
     if (S.winning) return;
     if (S.anim) { settle(); return; }                  // the tap skips the roll, and is used up by it
     st = seat(); g = st.g;
@@ -419,7 +430,8 @@
   // The bars: how many real players ended on each mark, a stack of small marbles each, and a tag over the player's own.
   var MARKS = [{ k: 3, label: 'Clean' }, { k: 2, label: 'Home' }, { k: 1, label: 'Out' }];
   function drawCrowd() {
-    var c = UI.crowd, s = S.today && L.summary(S.today.g), max = 0;
+    var c = S.day === S.first ? UI.crowd : null, s = S.today && L.summary(S.today.g), max = 0;
+    $('result').classList.toggle('alone', !c);
     if (!c || !s) { $('bars').innerHTML = ''; $('cap').textContent = ''; return; }
     MARKS.forEach(function (m) { if (Number(c.counts[m.k]) > max) max = Number(c.counts[m.k]); });
     $('bars').innerHTML = MARKS.map(function (m) {
@@ -432,7 +444,7 @@
   }
   // The key beside Next day: the shell's Share (or Log in), or Copy when there is no shell to talk to.
   function drawCopy() {
-    var k = UI.share;
+    var k = S.day === S.first ? UI.share : null;
     $('copy').textContent = k ? k.label : W.copy;
     $('copy').disabled = !!(k && k.disabled);
     $('copy').classList.toggle('wide', !!k);
@@ -688,7 +700,7 @@
           'the score reads "' + flat($('lead')) + ' ' + $('score').textContent + ' ' + $('of').textContent + '"');
         expect($('headline').textContent === L.HEADLINES[1] && $('pips').querySelectorAll('.full').length === 3 && $('result').classList.contains('best'), 'two drops do not show three pips and the stars');
         expect($('bars').children.length === 0 && $('cap').textContent === '', 'numbers about other players are drawn with no server to give them');
-        expect($('machine').hidden && $('goal').hidden && !$('copy').hidden && label() === W.nextDay && !dull(), 'the result is not laid out as a result');
+        expect($('machine').hidden && $('goal').hidden && !$('copy').hidden && label() === PRACTICE && !dull() && S.first === day0, 'the result is not laid out as a result (run the self-test on a later day, such as day=5)');
         return Core.wait(40).then(function () { clean({ words: 24 }); });
       });
       step('help on the result', function () {
@@ -709,10 +721,11 @@
           clean({ words: 24 });
         });
       });
-      step('next day', function () {
+      step('practice day', function () {
         main();
         z = L.buildPuzzle(S.day);
-        expect(S.day === L.nextDayOf(day0) && S.view === 'play' && S.today.g.drops === 0 && S.today.g.outcome === null, 'the next day did not start');
+        expect(S.day === day0 - 1 && S.first === day0 && S.view === 'play' && S.today.g.drops === 0 && S.today.g.outcome === null, 'the practice day did not start');
+        expect($('day').textContent === (FW === 320 ? 'Practice' : '#' + S.day + ' · Practice'), 'the practice day is not labeled');
         expect(D.flips.length === z.flippers.length && D.marbles.length === z.marbles && same(shown(), z.start), 'the next day is not drawn');
         expect(label() === 'Drop, 6 left' && !dull() && D.ghost.hidden && D.plate.hidden && !$('machine').hidden && !$('goal').hidden, 'the next day does not open fresh');
         clean({ words: 16, goal: true });
@@ -782,7 +795,7 @@
         expect(!tut() && !S.practice && S.view === 'result' && !$('result').hidden, 'the result did not come back after the tutorial');
         clean({ words: 24 });
         main();
-        expect(S.view === 'play' && S.day === L.nextDayOf(L.nextDayOf(day0)) && label() === 'Drop, 6 left', 'the day after did not start');
+        expect(S.view === 'play' && S.day === day0 - 2 && label() === 'Drop, 6 left', 'the day after did not start');
         clean({ words: 16, goal: true });
       });
     });

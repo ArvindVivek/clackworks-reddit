@@ -782,7 +782,7 @@ section('the folder');
   check(/\/core\/core\.js/.test(fs.readFileSync(path.join(ROOT, 'src', 'client', 'shell', 'bridge.ts'), 'utf8')) && /\/core\/core\.css/.test(page), 'the page is on the shared script');
   check(!/kit\//.test(page + ui + text['style.css']), 'nothing of the old kit is linked');
   check(/chelsea-market\/chelseamarket-regular\.css/.test(page) && /sniglet\/sniglet-regular\.css/.test(page), 'both faces come from the assets');
-  check(/data-goal/.test(page) && /data-main/.test(page) && (page.match(/data-board/g) || []).length === 3, 'the marks are on the page');
+  check(/data-goal/.test(page) && /data-main/.test(page) && (page.match(/data-board/g) || []).length === 2 && !/id="shared"/.test(page), 'the marks are on the page, and there is no screen of sample players');
   check(!/ on[a-z]+="/.test(page) && !/<a\b/.test(page), 'the page has no inline handler and no link');
   check(!/<script(?![^>]*\bsrc=)/.test(page), 'the page has no inline script');
   const web = new RegExp('h' + 'ttps?:|w' + 'ww\\.', 'i');

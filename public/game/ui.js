@@ -6,12 +6,18 @@
   var frame = Core.mount($('frame')), FW = frame.getAttribute('data-w') === '320' ? 320 : 390;
   var TAPS = ['tap1', 'tap2'], HITS = ['hit1', 'hit2', 'hit3'];
   var T = L.TUTORIAL;
+  var DONE_KEY = 'cw-done';   // { day, score }: the finished day, kept in the player's record
   // A seat is one machine being played: g is its state in the rules, run is the drop being shown (j, the judged
   // run, and next, how many marbles have left the rail), ghost is the stray road left by the last miss, homes
   // counts the marbles home in this drop. today is the day's seat and practice is the tutorial's, while it is open.
   // anim: marbles are rolling, or a miss is being looked at. winning: the day is over and its last show is running.
-  var S = { day: Core.day(L.DAYS), today: null, practice: null, tut: null, tutor: null, view: 'play', started: false, winning: false, lock: 0,
+  var S = { day: Core.day(L.DAYS), first: null, today: null, practice: null, tut: null, tutor: null, view: 'play', started: false, winning: false, lock: 0,
     anim: null, holdOff: null, copyOff: null, plateOff: null, idleOff: null, showOff: [] };
+  // The seam to the Reddit shell (src/client/game/game.ts): the real numbers of the day's players, the one share key,
+  // and a finished day reopened after a reload. The page never makes up a number about other players.
+  var UI = window.ClackUI = { crowd: null, share: null, back: null, ready: null, setStats: null, setShare: null, restored: null };
+  var readyDone;
+  UI.ready = new Promise(function (resolve) { readyDone = resolve; });
   // what is drawn: the layout, and the elements laid out by it
   var D = { lay: null, zone: null, flips: [], marbles: [], badges: [], ghost: null, road: null, plate: null };
 
@@ -88,8 +94,7 @@
   }
   function mainWords() {
     var st = seat();
-    if (S.view === 'result') return { text: W.see, dull: false };
-    if (S.view === 'community') return { text: W.nextDay, dull: false };
+    if (S.view === 'result') return { text: W.nextDay, dull: false };
     if (S.anim || S.winning) return { text: W.skip, dull: true };     // the button lies flat while anything runs
     if (waiting(st)) return { text: W.next, dull: false };
     return L.mainWords(st.g);
@@ -171,8 +176,7 @@
   }
   function tapMain() {
     var st, g, why, after, sum;
-    if (S.view === 'result') { press(); calm(); show('community'); drawShared(); return; }
-    if (S.view === 'community') { press(); startDay(L.nextDayOf(S.day)); return; }
+    if (S.view === 'result') { press(); startDay(L.nextDayOf(S.day)); return; }
     if (S.winning) return;
     if (S.anim) { settle(); return; }                  // the tap skips the roll, and is used up by it
     st = seat(); g = st.g;
@@ -185,7 +189,11 @@
     st.run = { j: L.lastRun(after), next: 0 };
     S.moved = true;
     // the hub is told the moment the day is decided, before any of it is shown
-    if (after.outcome && st === S.today) { sum = L.summary(after); Core.report('done', { score: sum.score, mark: sum.mark, share: L.copyLine(S.day, sum.score) }); }
+    if (after.outcome && st === S.today) {
+      sum = L.summary(after);
+      if (S.day === S.first) Core.store.set(DONE_KEY, { day: S.day, score: sum.score });
+      Core.report('done', { score: sum.score, mark: sum.mark, share: L.copyLine(S.day, sum.score) });
+    }
     noPlate();
     press();
     paint();
@@ -303,7 +311,7 @@
   function calm() {
     endShow();
     if (S.holdOff) { S.holdOff(); S.holdOff = null; }
-    if (S.copyOff) { S.copyOff(); S.copyOff = null; $('copy').textContent = W.copy; }
+    if (S.copyOff) { S.copyOff(); S.copyOff = null; drawCopy(); }
     if (S.idleOff) { S.idleOff(); S.idleOff = null; }
     noPlate();
     ['right', 'wrong', 'win'].concat(HITS).forEach(function (n) { Core.sound.stop(n); });
@@ -359,7 +367,6 @@
     $('goal').hidden = view !== 'play';
     $('machine').hidden = view !== 'play';
     $('result').hidden = view !== 'result';
-    $('shared').hidden = view !== 'community';
     $('copy').hidden = view !== 'result';
     $('day').textContent = '#' + S.day;
     drawMain();
@@ -373,7 +380,7 @@
     show('result');
   }
   function drawResult() {
-    var s = L.summary(S.today.g), b = L.bars(S.day, s.score), cut = s.lead.lastIndexOf(' ');
+    var s = L.summary(S.today.g), cut = s.lead.lastIndexOf(' ');
     $('result').classList.toggle('best', s.mark === 3);
     $('result').classList.toggle('lost', !s.home);
     $('headline').textContent = s.headline;
@@ -385,38 +392,33 @@
     $('pips').innerHTML = [0, 1, 2].map(function (k) {
       return '<i' + (k < s.mark ? ' class="full"' : '') + ' style="--k:' + k + '">' + A.pip(k < s.mark) + '</i>';
     }).join('');
-    // the bars: a stack of small marbles for each drop the sample players came home on, and a tag over the player's own
-    $('bars').innerHTML = b.bins.map(function (bin) {
-      var units = bin.count ? Math.max(1, Math.round(bin.count / b.max * 6)) : 0, stack = '';
+    drawCrowd();
+    drawCopy();
+  }
+  // The bars: how many real players ended on each mark, a stack of small marbles each, and a tag over the player's own.
+  var MARKS = [{ k: 3, label: 'Clean' }, { k: 2, label: 'Home' }, { k: 1, label: 'Out' }];
+  function drawCrowd() {
+    var c = UI.crowd, s = S.today && L.summary(S.today.g), max = 0;
+    if (!c || !s) { $('bars').innerHTML = ''; $('cap').textContent = ''; return; }
+    MARKS.forEach(function (m) { if (Number(c.counts[m.k]) > max) max = Number(c.counts[m.k]); });
+    $('bars').innerHTML = MARKS.map(function (m) {
+      var n = Number(c.counts[m.k]) || 0, units = n ? Math.max(1, Math.round(n / max * 3)) : 0, stack = '';
       while (units-- > 0) stack += '<i></i>';
-      return '<div class="col' + (bin.you ? ' you' : '') + '">' + (bin.you ? '<span class="who">You</span>' : '') + '<span class="n">' + bin.count + '</span>' +
-        '<div class="stack">' + (stack || '<i class="none"></i>') + '</div><span class="lab">' + bin.label + '</span></div>';
+      return '<div class="col' + (s.mark === m.k ? ' you' : '') + '">' + (s.mark === m.k ? '<span class="who">You</span>' : '') + '<span class="n">' + n + '</span>' +
+        '<div class="stack">' + (stack || '<i class="none"></i>') + '</div><span class="lab">' + m.label + '</span></div>';
     }).join('');
-    $('cap').textContent = b.caption;
-    $('copy').textContent = W.copy;
+    $('cap').textContent = c.line;
   }
-  // Everyone: the machine as dealt, with a ring on the flipper where most first drops went wrong and a tag on the player's own.
-  function drawShared() {
-    var g = S.today.g, z = g.puzzle, k = L.shared(S.day, g), lay = A.layout(FW, z, { h: 268, rail: 6 }), r = Math.round(lay.S * 0.47), html, p, who, at;
-    html = A.machine(lay, z, { bare: true }) + tagsHtml(lay, z);
-    for (p = 0; p < z.flippers.length; p++) html += flipHtml(lay, z, p, false);
-    if (k.culprit >= 0) html += A.svg(lay.bw, lay.bh, A.callout(lay, lay.flippers[k.culprit]), 'ring');
-    if (k.yours >= 0) html += '<span class="who">You</span>';
-    $('mini').innerHTML = html;
-    each($('mini').querySelectorAll('.flip'), function (el, n) { el.classList.toggle('r', !!z.start[n]); });
-    // The tag rests where it covers least: on the ring when the player slipped where most did, close by its own flipper when not.
-    who = $('mini').querySelector('.who');
-    if (who) {
-      at = k.yours === k.culprit ? A.spot(lay, z.start, lay.flippers[k.yours], r, r, who.offsetWidth || 38, 22, [])
-        : A.spot(lay, z.start, lay.flippers[k.yours], 30, 28, who.offsetWidth || 38, 22, []);
-      who.style.left = at.x + 'px';
-      who.style.top = at.y + 'px';
-      // away from the ring a short line ties the tag to its own flipper, so it is never read as a neighbor's
-      if (k.yours !== k.culprit) who.insertAdjacentHTML('beforebegin', A.svg(lay.bw, lay.bh, A.leader(lay.flippers[k.yours], at), 'lead'));
-    }
-    $('line').textContent = k.line;
-    $('thread').textContent = k.thread;
+  // The key beside Next day: the shell's Share (or Log in), or Copy when there is no shell to talk to.
+  function drawCopy() {
+    var k = UI.share;
+    $('copy').textContent = k ? k.label : W.copy;
+    $('copy').disabled = !!(k && k.disabled);
+    $('copy').classList.toggle('wide', !!k);
   }
+  UI.setStats = function (crowd) { UI.crowd = crowd; if (S.view === 'result') drawCrowd(); };
+  UI.setShare = function (key) { UI.share = key; if (S.view === 'result') drawCopy(); };
+  UI.restored = function () { return UI.back; };
   function copyLine() {
     if (S.view !== 'result') return;
     tapSound();
@@ -425,7 +427,7 @@
       if (S.view !== 'result') return;
       $('copy').textContent = ok ? W.copied : W.failed;
       if (S.copyOff) S.copyOff();
-      S.copyOff = Core.after(1600, function () { S.copyOff = null; $('copy').textContent = W.copy; });
+      S.copyOff = Core.after(1600, function () { S.copyOff = null; drawCopy(); });
     });
   }
   // Until the first move the loose flippers hop in turn, one every two seconds or so.
@@ -440,7 +442,7 @@
   }
   function startDay(day) {
     calm();
-    S.day = day; S.today = newSeat(L.createGame(day)); S.practice = null; S.started = true; S.winning = false; S.moved = false;
+    S.day = day; if (S.first === null) S.first = day; S.today = newSeat(L.createGame(day)); S.practice = null; S.started = true; S.winning = false; S.moved = false;
     frame.classList.remove('practice');
     show('play');
     build();
@@ -494,7 +496,7 @@
     if (!b) { if (ev.target.closest('.railzone')) tapRail(); return; }
     if (b.classList.contains('flip')) tapFlip(+b.getAttribute('data-p'), b);
     else if (b.id === 'main') tapMain();
-    else if (b.id === 'copy') copyLine();
+    else if (b.id === 'copy') { if (UI.share) UI.share.tap(); else copyLine(); }
     else if (b.id === 'sound') { Core.sound.toggle(); drawKeys(); tapSound(); Core.fx.pop(b, { scale: 0.9, ms: 160 }); }
     else if (b.id === 'help') {
       settle();                                                 // a drop still rolling ends first, so the day kept is the day as played
@@ -524,18 +526,30 @@
   drawKeys();
   Core.ready.then(function () {
     var demo = Core.opts.demo;
+    var back = demo ? null : Core.store.get(DONE_KEY, null);
     drawKeys();
-    if (Core.wantsTutorial(SLUG)) { openTutorial(); return; }
-    startDay(S.day);
-    if (demo === 'play') demoPlay();
-    if (demo === 'result' || demo === 'community') {
-      demoEnd();
-      drawResult();
-      show('result');
-      if (demo === 'community') { show('community'); drawShared(); }
+    if (back && back.day === S.day && back.score >= 1 && back.score <= L.FAIL_SCORE) reopen(back);
+    else if (Core.wantsTutorial(SLUG)) openTutorial();
+    else {
+      startDay(S.day);
+      if (demo === 'play') demoPlay();
+      if (demo === 'result') {
+        demoEnd();
+        drawResult();
+        show('result');
+      }
+      if (demo === 'selftest') selftest();
     }
-    if (demo === 'selftest') selftest();
+    readyDone();
   });
+  // The day was finished before this load: the rules' state is rebuilt as far as the result needs it (the score, and the drops it took).
+  function reopen(back) {
+    var home = back.score <= L.MAX_DROPS;
+    startDay(S.day);
+    S.today.g = Object.assign({}, S.today.g, { score: back.score, outcome: home ? 'solved' : 'failed', drops: home ? back.score : L.MAX_DROPS, screen: 'result' });
+    UI.back = { share: L.copyLine(S.day, back.score) };
+    showResult();
+  }
 
   // ---- the self-test ----
   function selftest() {
@@ -644,10 +658,8 @@
         expect($('score').textContent === '2' && $('of').textContent === 'of 6' && flat($('lead')) === 'Home on drop',
           'the score reads "' + flat($('lead')) + ' ' + $('score').textContent + ' ' + $('of').textContent + '"');
         expect($('headline').textContent === L.HEADLINES[1] && $('pips').querySelectorAll('.full').length === 3 && $('result').classList.contains('best'), 'two drops do not show three pips and the stars');
-        expect($('bars').children.length === 7 && $('bars').querySelectorAll('.you').length === 1 && $('bars').children[1].classList.contains('you') && !!$('bars').children[1].querySelector('.who'),
-          'the bars do not show the player on drop 2');
-        expect(/sample players/.test($('cap').textContent), 'the bars do not say the players are samples');
-        expect($('machine').hidden && $('goal').hidden && !$('copy').hidden && label() === W.see && !dull(), 'the result is not laid out as a result');
+        expect($('bars').children.length === 0 && $('cap').textContent === '', 'numbers about other players are drawn with no server to give them');
+        expect($('machine').hidden && $('goal').hidden && !$('copy').hidden && label() === W.nextDay && !dull(), 'the result is not laid out as a result');
         return Core.wait(40).then(function () { clean({ words: 24 }); });
       });
       step('help on the result', function () {
@@ -667,22 +679,6 @@
           expect(said === W.copied || said === W.failed, 'Copy did not say how it went: "' + said + '"');
           clean({ words: 24 });
         });
-      });
-      step('everyone', function () {
-        var k = L.shared(S.day, S.today.g);
-        main();
-        expect(S.view === 'community' && !$('shared').hidden && $('result').hidden && $('copy').hidden, 'the shared screen did not open');
-        expect($('line').textContent === k.line && /sample players/.test(k.line), 'the sentence reads "' + $('line').textContent + '"');
-        expect($('thread').textContent === W.thread, 'the question for the thread is missing');
-        expect($('mini').querySelectorAll('.flip').length === z.flippers.length && !$('mini').querySelector('button'), 'the small machine is wrong, or looks tappable');
-        expect(!!$('mini').querySelector('svg.ring circle') && $('mini').querySelectorAll('.who').length === 1, 'the ring or the player\'s own tag is missing');
-        expect((k.yours >= 0 && k.yours !== k.culprit) === !!$('mini').querySelector('svg.lead path'), 'away from the ring the player\'s tag must be tied to its flipper, and on the ring it needs no line');
-        each($('mini').querySelectorAll('.who'), function (el) {
-          var t = Core.box(el), m = Core.box($('mini'));
-          expect(t.w >= 30 && t.x >= m.x && t.x + t.w <= m.x + m.w && t.y >= m.y && t.y + t.h <= m.y + m.h, 'the player\'s tag leaves the small machine');
-        });
-        expect(label() === W.nextDay && !dull(), 'the button reads "' + label() + '"');
-        clean({ words: 24 });
       });
       step('next day', function () {
         main();
@@ -706,11 +702,7 @@
         expect(S.view === 'result' && S.today.g.outcome === 'failed' && !S.winning, 'six misses did not end the day');
         expect($('score').textContent === '6' && flat($('lead')) === 'Out after drop' && $('headline').textContent === L.HEADLINES[6], 'the lost day reads "' + $('headline').textContent + '"');
         expect($('pips').querySelectorAll('.full').length === 1 && $('result').classList.contains('lost') && !$('result').classList.contains('best'), 'a lost day does not show one pip');
-        expect($('bars').lastElementChild.classList.contains('you'), 'the player is not on the last bar');
         return Core.wait(40).then(function () {
-          clean({ words: 24 });
-          main();
-          expect(S.view === 'community' && !$('shared').hidden, 'the shared screen did not open after a lost day');
           clean({ words: 24 });
         });
       });
@@ -758,7 +750,7 @@
         expect(card.y + card.h <= Core.box(D.zone).y + 2, 'the last card covers the finished practice machine');
         clean();
         frame.querySelector('.tut-go').click();
-        expect(!tut() && !S.practice && S.view === 'community' && $('mini').children.length > 0 && !$('shared').hidden, 'the shared screen did not come back after the tutorial');
+        expect(!tut() && !S.practice && S.view === 'result' && !$('result').hidden, 'the result did not come back after the tutorial');
         clean({ words: 24 });
         main();
         expect(S.view === 'play' && S.day === L.nextDayOf(L.nextDayOf(day0)) && label() === 'Drop, 6 left', 'the day after did not start');
